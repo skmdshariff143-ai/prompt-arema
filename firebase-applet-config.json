@@ -3,6 +3,7 @@
   "appId": "1:320249884868:web:ecda4e8ec380978aea1991",
   "apiKey": "AIzaSyAQOavdEcAwkR8QkaWmEMhYL80syg11WIE",
   "authDomain": "enduring-mercury-5drm3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-promptarena-ab948e97-2614-4315-8602-dec6d49b43c5",
   "storageBucket": "enduring-mercury-5drm3.firebasestorage.app",
   "messagingSenderId": "320249884868",
   "measurementId": "",

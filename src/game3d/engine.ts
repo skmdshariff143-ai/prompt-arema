@@ -32,6 +32,20 @@ export interface BastionHudSnapshot {
   bannerText: string | null;
 }
 
+export interface BastionEngineLifecycle {
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+}
+
+export class WebGLUnavailableError extends Error {
+  readonly code = 'WEBGL_UNAVAILABLE';
+
+  constructor(message = 'WebGL graphics are unavailable in this browser or device.') {
+    super(message);
+    this.name = 'WebGLUnavailableError';
+  }
+}
+
 interface EnemyEntity {
   id: number;
   type: EnemyArchetype;
@@ -114,6 +128,7 @@ function detectSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
 export class CrystalBastionEngine {
   private container: HTMLElement;
   private onHudUpdate: (snapshot: BastionHudSnapshot) => void;
+  private lifecycle: BastionEngineLifecycle;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -175,32 +190,69 @@ export class CrystalBastionEngine {
 
   // Loop & lifecycle
   private disposed = false;
+  private contextLost = false;
   private rafId: number | null = null;
   private softTimerId: number | null = null;
   private lastFrameMs = 0;
   private hudThrottleTimer = 0;
   private resizeObserver: ResizeObserver | null = null;
 
-  constructor(container: HTMLElement, onHudUpdate: (snapshot: BastionHudSnapshot) => void) {
+  constructor(
+    container: HTMLElement,
+    onHudUpdate: (snapshot: BastionHudSnapshot) => void,
+    lifecycle: BastionEngineLifecycle = {}
+  ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
-    this.audio = new BastionAudio();
+    this.lifecycle = lifecycle;
 
-    // Probe software WebGL via a temporary context check before final renderer config
+    // Probe WebGL support before instantiating Three.js or audio so failures leave zero leaks
     const probeCanvas = document.createElement('canvas');
-    const probeGl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+    let probeGl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
+    try {
+      probeGl =
+        (probeCanvas.getContext('webgl2') as WebGL2RenderingContext | null) ||
+        (probeCanvas.getContext('webgl') as WebGLRenderingContext | null) ||
+        (probeCanvas.getContext('experimental-webgl') as WebGLRenderingContext | null);
+    } catch {
+      probeGl = null;
+    }
+
+    if (!probeGl) {
+      throw new WebGLUnavailableError(
+        'WebGL context creation is unavailable in this browser or device.'
+      );
+    }
+
     let softGl = false;
-    if (probeGl) {
+    try {
       const ext = probeGl.getExtension('WEBGL_debug_renderer_info');
       const rStr = ext ? String(probeGl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
       softGl = /swiftshader|llvmpipe|softpipe|mesa offscreen/i.test(rStr);
+    } catch {
+      softGl = false;
     }
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !softGl,
-      powerPreference: 'high-performance',
-      alpha: false,
-    });
+    this.audio = new BastionAudio();
+
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: !softGl,
+        powerPreference: 'high-performance',
+        alpha: false,
+      });
+      if (!this.renderer.getContext()) {
+        throw new WebGLUnavailableError('WebGL renderer context could not be initialized.');
+      }
+    } catch (err) {
+      this.audio.dispose();
+      throw err instanceof WebGLUnavailableError
+        ? err
+        : new WebGLUnavailableError(
+            'Could not initialize 3D WebGL graphics in this browser.'
+          );
+    }
+
     this.isSoftwareGl = softGl || detectSoftwareWebGL(this.renderer);
 
     this.renderer.setPixelRatio(
@@ -285,11 +337,17 @@ export class CrystalBastionEngine {
     if (this.particlesMesh.instanceColor) this.particlesMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.particlesMesh);
 
-    // Bind events & resize observer
+    // Bind events, WebGL context recovery, & resize observer
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     window.addEventListener('resize', this.handleResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+      false
+    );
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -991,8 +1049,38 @@ export class CrystalBastionEngine {
     });
   }
 
-  private afterDraw(fn: () => void): void {
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.heldKeys.clear();
+    this.strikeBuffer = 0;
+    this.dashBuffer = 0;
+    this.pulseBuffer = 0;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.softTimerId !== null) {
+      clearTimeout(this.softTimerId);
+      this.softTimerId = null;
+    }
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+      this.emitHud();
+    }
+    this.lifecycle.onContextLost?.();
+  };
+
+  private handleContextRestored = (): void => {
     if (this.disposed) return;
+    this.contextLost = false;
+    this.lastFrameMs = performance.now();
+    this.lifecycle.onContextRestored?.();
+    this.scheduleNextFrame();
+  };
+
+  private afterDraw(fn: () => void): void {
+    if (this.disposed || this.contextLost) return;
     if (!this.isSoftwareGl) {
       this.rafId = requestAnimationFrame(fn);
       return;
@@ -1014,7 +1102,7 @@ export class CrystalBastionEngine {
     }
 
     const poll = () => {
-      if (this.disposed) {
+      if (this.disposed || this.contextLost) {
         gl.deleteSync(sync);
         return;
       }
@@ -1030,11 +1118,12 @@ export class CrystalBastionEngine {
   }
 
   private scheduleNextFrame(): void {
+    if (this.disposed || this.contextLost) return;
     this.afterDraw(this.tick);
   }
 
   private tick = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
 
     const now = performance.now();
     const rawDt = Math.max(0.001, (now - this.lastFrameMs) / 1000);
@@ -1054,13 +1143,30 @@ export class CrystalBastionEngine {
   };
 
   public dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    if (this.softTimerId !== null) clearTimeout(this.softTimerId);
+    this.heldKeys.clear();
+    this.strikeBuffer = 0;
+    this.dashBuffer = 0;
+    this.pulseBuffer = 0;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.softTimerId !== null) {
+      clearTimeout(this.softTimerId);
+      this.softTimerId = null;
+    }
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
     window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+      false
+    );
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;

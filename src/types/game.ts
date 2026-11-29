@@ -1,3 +1,5 @@
+import type { ForgeProgressionState } from './levels';
+
 export type WorldId = 'builder' | 'creative' | 'fighter' | 'data' | 'research' | 'graduation';
 
 export type GenerationMode = 'live-ai' | 'demo';
@@ -296,7 +298,7 @@ export interface SavedBattleReplay {
 
 // ---------------- GRADUATION CHALLENGE ----------------
 
-export type DeduplicationStrategy = 'none' | 'by_email' | 'by_submission_id';
+export type DeduplicationStrategy = 'none' | 'by_email' | 'by_student_id' | 'by_submission_id';
 
 export interface WorkflowConfig {
   workflowName: string;
@@ -313,6 +315,7 @@ export interface WorkflowConfig {
 export interface WorkflowSimulationStep {
   id: string;
   timeLabel: string;
+  studentId: string;
   studentName: string;
   email: string;
   actionLabel: string;
@@ -582,13 +585,22 @@ export interface ResearchAttempt {
 export interface AppSettings {
   reducedMotion: boolean;
   preferredMode: GenerationMode;
+  modeChosenByUser?: boolean;
   textModel: string;
   imageModel: string;
   showThoughtProcess: boolean;
 }
 
+export interface MissionCompletionRecord {
+  id: string;
+  missionId: WorldId;
+  completedAt: string;
+}
+
 export interface PlayerState {
+  version: number;
   completedMissions: WorldId[];
+  recentCompletions?: MissionCompletionRecord[];
   skills: SkillEvidence[];
   drafts: Record<WorldId, string>;
   builderAttempts: BuilderAttempt[];
@@ -599,12 +611,16 @@ export interface PlayerState {
   graduationAttempts: GraduationAttempt[];
   savedReplays: SavedBattleReplay[];
   settings: AppSettings;
+  progression: ForgeProgressionState;
 }
 
 export interface ServerConfigResponse {
   defaultTextModel: string;
+  defaultJudgeModel?: string;
   defaultImageModel: string;
+  defaultEmbeddingModel?: string;
   allowedTextModels: string[];
   allowedImageModels: string[];
+  verifiedModels?: string[];
   hasApiKey: boolean;
 }

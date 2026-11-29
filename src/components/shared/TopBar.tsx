@@ -3,7 +3,7 @@ import { LogIn, LogOut, Menu, SlidersHorizontal, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { AppSettings, ServerConfigResponse, WorldId } from '../../types/game';
 
-export type ActiveView = 'home' | WorldId | 'arena3d' | 'skills';
+export type ActiveView = 'home' | 'forge' | WorldId | 'arena3d' | 'skills';
 
 interface TopBarProps {
   activeView: ActiveView;
@@ -31,6 +31,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const navItems: Array<{ id: ActiveView; label: string }> = [
     { id: 'home', label: 'Missions' },
+    { id: 'forge', label: 'Prompt Forge' },
     { id: 'builder', label: 'Builder Lab' },
     { id: 'creative', label: 'Creative Studio' },
     { id: 'fighter', label: 'Fighter Arena' },
@@ -225,6 +226,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <p className="mt-1 text-xs text-slate-600">
                   Live AI uses the server-side Gemini models configured for this preview. Demo Mode runs locally with transparent supported rules.
                 </p>
+                {!serverConfig.hasApiKey && (
+                  <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-950">
+                    Live AI is not configured on this server, so new guests start in Demo Mode. You can switch to Live AI here or inside any mission once a server key is enabled.
+                  </p>
+                )}
                 <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
                   <button
                     type="button"
@@ -249,6 +255,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                     Demo Mode (Local)
                   </button>
                 </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  <strong className="font-semibold text-slate-700">Account sync:</strong>{' '}
+                  Completed missions, demonstrated skills, prompt drafts, 3D scores, and saved web checks sync when signed in. Full attempt histories, battle replays, poster images, and preferences stay on this device only.
+                </p>
               </div>
 
               {/* Configurable Text Model */}

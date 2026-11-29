@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
@@ -28,6 +29,8 @@ import {
 
 interface CrystalBastion3DWorldProps {
   onBack: () => void;
+  onPlayFighter2d: () => void;
+  onFallbackChange?: (isFallback: boolean) => void;
 }
 
 const INITIAL_HUD: BastionHudSnapshot = {
@@ -46,7 +49,11 @@ const INITIAL_HUD: BastionHudSnapshot = {
   bannerText: null,
 };
 
-export function CrystalBastion3DWorld({ onBack }: CrystalBastion3DWorldProps) {
+export function CrystalBastion3DWorld({
+  onBack,
+  onPlayFighter2d,
+  onFallbackChange,
+}: CrystalBastion3DWorldProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<CrystalBastionEngine | null>(null);
   const scoreSubmittedRef = useRef(false);
@@ -56,15 +63,48 @@ export function CrystalBastion3DWorld({ onBack }: CrystalBastion3DWorldProps) {
   const [dockExpanded, setDockExpanded] = useState(true);
   const [leaderboard, setLeaderboard] = useState<Arena3dLeaderboardResponse | null>(null);
   const [savingScore, setSavingScore] = useState(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  useEffect(() => {
+    onFallbackChange?.(Boolean(webglError));
+    return () => {
+      onFallbackChange?.(false);
+    };
+  }, [webglError, onFallbackChange]);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const engine = new CrystalBastionEngine(container, (snapshot) => {
-      setHud(snapshot);
-    });
-    engineRef.current = engine;
+    setWebglError(null);
+    setContextLost(false);
+    let engine: CrystalBastionEngine | null = null;
+
+    try {
+      engine = new CrystalBastionEngine(
+        container,
+        (snapshot) => {
+          setHud(snapshot);
+        },
+        {
+          onContextLost: () => {
+            setContextLost(true);
+          },
+          onContextRestored: () => {
+            setContextLost(false);
+          },
+        }
+      );
+      engineRef.current = engine;
+    } catch {
+      engineRef.current = null;
+      setWebglError(
+        '3D graphics (WebGL) could not start in this browser or device. Your progress is safe, and you can play the 2D Fighter Arena or return to the mission board.'
+      );
+      return;
+    }
 
     const handleDockShortcut = (e: KeyboardEvent) => {
       if (e.code === 'KeyH' && !e.repeat) {
@@ -75,10 +115,10 @@ export function CrystalBastion3DWorld({ onBack }: CrystalBastion3DWorldProps) {
 
     return () => {
       window.removeEventListener('keydown', handleDockShortcut);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [retryNonce]);
 
   // Load leaderboard when signed in & opening modal or title
   useEffect(() => {
@@ -148,6 +188,50 @@ export function CrystalBastion3DWorld({ onBack }: CrystalBastion3DWorldProps) {
 
   const hpPercent = Math.max(0, Math.min(100, Math.round((hud.crystalHp / hud.crystalMaxHp) * 100)));
 
+  if (webglError) {
+    return (
+      <main
+        className="min-h-[calc(100vh-3.5rem)] bg-[#0B1221] text-slate-100 px-4 py-12 sm:px-6"
+        data-testid="crystal-bastion-fallback"
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-slate-700/80 bg-[#0F172A] p-6 sm:p-8 shadow-xl">
+          <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="mt-4 font-display text-2xl font-bold text-white">
+            Crystal Bastion 3D needs WebGL graphics
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-300">
+            {webglError}
+          </p>
+          <p className="mt-3 text-xs leading-relaxed text-slate-400">
+            All six prompting worlds—including the 2D Fighter Arena—work without WebGL.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onPlayFighter2d}
+              data-testid="bastion-fallback-2d-btn"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              <span>Play 2D Fighter Arena</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              data-testid="bastion-fallback-missions-btn"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-100 hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to missions</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-40 bg-[#0B1221] text-slate-100 overflow-hidden select-none"
@@ -155,6 +239,52 @@ export function CrystalBastion3DWorld({ onBack }: CrystalBastion3DWorldProps) {
     >
       {/* Dedicated Three.js WebGL Mount (strictly isolated from HUD DOM) */}
       <div ref={mountRef} className="absolute inset-0" />
+
+      {/* Mid-match WebGL context loss recovery overlay */}
+      {contextLost && (
+        <div
+          className="absolute inset-0 z-50 flex items-center justify-center bg-[#020617]/85 p-4"
+          data-testid="bastion-context-lost-overlay"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0F172A] p-6 shadow-2xl">
+            <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h2 className="mt-3 font-display text-xl font-bold text-white">
+              3D graphics context interrupted
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+              Your browser paused or reset the WebGL graphics context. The match has been paused safely. You can restart the 3D arena, switch to the 2D Fighter Arena, or go back to the mission board.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reload 3D Arena</span>
+              </button>
+              <button
+                type="button"
+                onClick={onPlayFighter2d}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700 cursor-pointer"
+              >
+                <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Play 2D Fighter Arena</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-600 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Back to missions</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TITLE SCREEN OVERLAY */}
       {hud.phase === 'title' && (

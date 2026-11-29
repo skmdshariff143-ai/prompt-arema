@@ -10,6 +10,7 @@ import {
 import { ApiRequestError, requestWorkflowConfig } from '../../api/client';
 import {
   buildDemoWorkflowConfig,
+  normalizeWorkflowConfigForPrompt,
   runWorkflowSimulation,
 } from '../../engines/workflowEngine';
 import { getMissionById } from '../../missions/registry';
@@ -108,7 +109,7 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
 
       if (activeMode === 'live-ai') {
         const res = await requestWorkflowConfig(trimmed, textModel);
-        config = res.config;
+        config = normalizeWorkflowConfigForPrompt(trimmed, res.config);
         usedMode = 'live-ai';
         modelUsed = res.modelUsed;
       } else {
@@ -178,32 +179,32 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
   const getCoachGuidance = (): { tip: string; checkHow: string } => {
     if (!activeAttempt) {
       return {
-        tip: 'Think back to Builder Lab: locking a quiz question stopped double points. How can a registration workflow stop double confirmations when Submit is clicked twice?',
-        checkHow: 'Configure the workflow and run the duplicate-submission test stream.',
+        tip: 'Think back to Builder Lab: locking a quiz question stopped double points. Here, which student identifier stays unique when two students share an email or one student changes email?',
+        checkHow: 'Configure the workflow and run the 6-event duplicate-submission test stream.',
       };
     }
     if (!activeAttempt.testResults) {
       return {
-        tip: 'Click "Run duplicate submission test" to send 4 realistic events (including Maya double-clicking Submit 0.4s apart) through your workflow.',
-        checkHow: 'Inspect the confirmation count after Step 2 to verify whether a duplicate email was sent.',
+        tip: 'Click "Run duplicate submission test" to send 6 realistic events—including Maya’s rapid double-click, a shared family email, and Maya re-submitting with a changed email.',
+        checkHow: 'Inspect the Expected vs Actual results for each student ID.',
       };
     }
     const failed = activeAttempt.testResults.find((t) => !t.passed);
     if (!failed) {
       return {
         tip: 'You transferred the duplicate-handling principle cleanly from apps to automation! Review your full Skills Log or explore another world.',
-        checkHow: 'Total confirmations sent across all 4 events equals exactly 2 (Maya once, Dev once).',
+        checkHow: 'Total confirmations sent across all 6 events equals 3 (one each for STU-101, STU-102, and STU-104).',
       };
     }
-    if (failed.id === 'maya-single' || failed.id === 'total-two') {
+    if (failed.id === 'blank-rejected') {
       return {
-        tip: 'Instruct the workflow to check existing registrations by email (or lock Submit while pending) and send confirmation emails only for brand-new registrations.',
-        checkHow: 'Rebuild and rerun the test — Maya should receive exactly 1 confirmation instead of 2.',
+        tip: 'Add a validation step that requires a valid email address before creating a registration or sending a confirmation.',
+        checkHow: 'Rerun the simulation and confirm Sara’s blank-email event is rejected with 0 confirmations.',
       };
     }
     return {
-      tip: 'Add a validation step that requires a valid email address before creating a registration or sending a confirmation.',
-      checkHow: 'Rerun the simulation and confirm Step 4 (blank email) is rejected with 0 confirmations.',
+      tip: `${failed.name} failed (${failed.actual}). Try instructing the workflow to "register once per student ID, ignore duplicate submissions, and send one confirmation per student" so shared emails stay allowed while email changes by the same student stay blocked.`,
+      checkHow: 'Update the workflow, re-run the test, and compare Expected vs Actual across all 6 events.',
     };
   };
 
@@ -413,7 +414,7 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                           Duplicate-submission test run
                         </h3>
                         <p className="text-xs text-slate-600">
-                          Replays 4 incoming form clicks—including Maya pressing Submit twice 0.4s apart.
+                          Replays 6 incoming form submissions—including Maya’s rapid double-click, a blank email, two students sharing an email, and Maya re-submitting with a changed email.
                         </p>
                       </div>
                       <button
@@ -504,6 +505,9 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                                     <span className="font-mono text-slate-500 mr-2 tabular-nums">
                                       {step.timeLabel}
                                     </span>
+                                    <span className="font-mono text-emerald-800 mr-1.5">
+                                      [{step.studentId || 'STU'}]
+                                    </span>
                                     {step.studentName} ({step.email}) — {step.actionLabel}
                                   </p>
                                   <p className="mt-1 text-slate-700">{step.detail}</p>
@@ -516,8 +520,8 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                           ))}
                         </div>
 
-                        {/* Assertions */}
-                        <div className="space-y-2.5 border-t border-slate-200 pt-4">
+                        {/* Assertions with distinct Expected and Actual labels */}
+                        <div className="space-y-3 border-t border-slate-200 pt-4" data-testid="graduation-test-results">
                           {activeAttempt.testResults.map((t) => (
                             <div
                               key={t.id}
@@ -528,14 +532,25 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                               ) : (
                                 <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
                               )}
-                              <div>
+                              <div className="space-y-0.5">
                                 <p className="font-semibold text-slate-950">
                                   {t.passed ? 'Passed: ' : 'Failed: '}
                                   {t.name}
                                 </p>
-                                <p className="font-mono text-slate-600 tabular-nums">
-                                  {t.expected} · {t.actual}
-                                </p>
+                                <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[11px] tabular-nums text-slate-600">
+                                  <span>
+                                    <strong className="font-sans font-semibold text-slate-800">
+                                      Expected:
+                                    </strong>{' '}
+                                    {t.expected}
+                                  </span>
+                                  <span>
+                                    <strong className="font-sans font-semibold text-slate-800">
+                                      Actual:
+                                    </strong>{' '}
+                                    {t.actual}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           ))}
@@ -548,7 +563,7 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                                 Graduation Challenge complete!
                               </p>
                               <p className="text-xs text-emerald-900">
-                                You applied duplicate-prevention rules cleanly to a real automation flow.
+                                You applied student-ID duplicate-prevention rules cleanly across rapid double-clicks, shared emails, and email changes.
                               </p>
                             </div>
                             <button
@@ -564,7 +579,7 @@ export const GraduationWorld: React.FC<GraduationWorldProps> = ({
                       </div>
                     ) : (
                       <p className="mt-4 text-xs text-slate-500">
-                        Click <strong>Run duplicate submission test</strong> to trace all four registration events.
+                        Click <strong>Run duplicate submission test</strong> to trace all six registration events.
                       </p>
                     )}
                   </section>

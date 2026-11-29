@@ -7,6 +7,11 @@ import {
   ServerConfigResponse,
   WorkflowConfig,
 } from '../types/game';
+import type {
+  AttemptResult,
+  ForgeRunResponse,
+  PublicLevelDefinition,
+} from '../types/levels';
 
 export class ApiRequestError extends Error {
   code: string;
@@ -53,14 +58,81 @@ export async function fetchServerConfig(): Promise<ServerConfigResponse> {
   const res = await fetch('/api/config');
   if (!res.ok) {
     return {
-      defaultTextModel: 'gemini-4-hydrogen',
+      defaultTextModel: 'gemini-3.1-flash-lite',
+      defaultJudgeModel: 'gemini-3.1-flash-lite',
       defaultImageModel: 'gemini-3.1-flash-lite-image',
-      allowedTextModels: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
+      defaultEmbeddingModel: 'gemini-embedding-2',
+      allowedTextModels: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
       allowedImageModels: ['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1'],
+      verifiedModels: [],
       hasApiKey: false,
     };
   }
   return (await res.json()) as ServerConfigResponse;
+}
+
+export async function fetchForgeLevels(): Promise<PublicLevelDefinition[]> {
+  const res = await fetch('/api/forge/levels');
+  if (!res.ok) {
+    throw new ApiRequestError('Could not load Forge levels.', 'LOAD_ERROR', res.status);
+  }
+  const data = (await res.json()) as { levels: PublicLevelDefinition[] };
+  return data.levels;
+}
+
+export async function fetchForgeLevel(levelId: string): Promise<PublicLevelDefinition> {
+  const res = await fetch(`/api/forge/levels/${encodeURIComponent(levelId)}`);
+  if (!res.ok) {
+    throw new ApiRequestError('Could not load Forge level.', 'NOT_FOUND', res.status);
+  }
+  const data = (await res.json()) as { level: PublicLevelDefinition };
+  return data.level;
+}
+
+export async function requestForgeTokens(params: {
+  text: string;
+  model?: string;
+  mode?: 'live' | 'demo';
+}): Promise<{ tokenCount: number; exact: boolean }> {
+  return postJson<{ tokenCount: number; exact: boolean }>('/api/forge/tokens', {
+    text: params.text,
+    model: params.model,
+    mode: params.mode,
+  });
+}
+
+export async function requestForgeRun(params: {
+  levelId: string;
+  prompt: string;
+  mode: 'live' | 'demo';
+  model?: string;
+}): Promise<ForgeRunResponse> {
+  return postJson<ForgeRunResponse>('/api/forge/run', {
+    levelId: params.levelId,
+    prompt: params.prompt,
+    mode: params.mode,
+    model: params.model,
+  });
+}
+
+export async function requestForgeJudge(params: {
+  levelId: string;
+  prompt: string;
+  rawOutput: string;
+  tokenCount?: number;
+  hintsUsed: number;
+  mode: 'live' | 'demo';
+  model?: string;
+}): Promise<AttemptResult> {
+  return postJson<AttemptResult>('/api/forge/judge', {
+    levelId: params.levelId,
+    prompt: params.prompt,
+    rawOutput: params.rawOutput,
+    tokenCount: params.tokenCount,
+    hintsUsed: params.hintsUsed,
+    mode: params.mode,
+    model: params.model,
+  });
 }
 
 export async function requestBuilderQuiz(prompt: string, model: string) {

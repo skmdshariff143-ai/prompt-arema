@@ -9,7 +9,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:engines": "tsx scripts/verify-release2.ts",
+    "test:reliability": "tsx scripts/verify-reliability.ts",
+    "test:phase1": "tsx scripts/verify-phase1.ts",
+    "test:browser": "tsx scripts/playtest-browser.ts",
+    "test:browser:reliability": "tsx scripts/verify-new-features.ts",
+    "verify": "npm run lint && npm run build && npm run test:engines && npm run test:reliability"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

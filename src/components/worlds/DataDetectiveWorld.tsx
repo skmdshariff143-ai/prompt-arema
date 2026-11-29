@@ -352,8 +352,8 @@ export const DataDetectiveWorld: React.FC<DataDetectiveWorldProps> = ({
   const getCoachGuidance = (): { tip: string; checkHow: string } => {
     if (!activeAttempt) {
       return {
-        tip: 'Notice that the organizer wants net revenue after full refunds, and Robotics has two rows in the table. Write a prompt defining that calculation—or load the starter draft to see why counting units picks a different winner.',
-        checkHow: 'Click "Run analysis" to inspect the interpreted plan and calculated totals.',
+        tip: 'The organizer wants net revenue after full refunds summed by stall—notice that one stall has two separate item rows in the table. Write your own calculation prompt, or load the starter draft to see how a different metric changes the winner.',
+        checkHow: 'Click "Run analysis" to calculate the totals and verify each stall’s math.',
       };
     }
 
@@ -374,15 +374,15 @@ export const DataDetectiveWorld: React.FC<DataDetectiveWorldProps> = ({
 
     if (!activeAttempt.methodCheck) {
       return {
-        tip: winnerExplanation?.observation ?? 'Your analysis matches the organizer’s brief.',
+        tip: `${winnerExplanation?.observation ?? 'Your analysis matches the organizer’s brief.'} Mission complete!`,
         checkHow:
-          'Try "Check my method" below to verify what happens when Gaming refunds drop from 20 to 5, or open Compare Attempts.',
+          'You can return to the Mission Board now, or run the optional "Check my method" test below to see how your saved rule responds when refund counts change.',
       };
     }
 
     const updatedWinner = activeAttempt.methodCheck.result.winner;
     return {
-      tip: `Data Detective complete! Your saved method updated automatically to #1 ${updatedWinner.label} (${updatedWinner.formattedValue}) while preserving your original attempt.`,
+      tip: `Method check verified! Your saved rule updated automatically to #1 ${updatedWinner.label} (${updatedWinner.formattedValue}) while preserving your original attempt.`,
       checkHow: 'Compare your attempts side by side or return to the Mission Board.',
     };
   };
@@ -1147,13 +1147,16 @@ export const DataDetectiveWorld: React.FC<DataDetectiveWorldProps> = ({
                       </div>
 
                       {activeAttempt.execution.answersOrganizerQuestion && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4"
+                          data-testid="data-mission-complete-banner"
+                        >
                           <div>
                             <p className="font-display text-sm font-bold text-emerald-950">
-                              Organizer’s question answered on Attempt #{activeAttempt.attemptNumber}
+                              Data Detective complete — answered on Attempt #{activeAttempt.attemptNumber}
                             </p>
                             <p className="mt-0.5 text-xs text-emerald-900">
-                              You can advance now, or verify your saved method on updated refund numbers below.
+                              Your prompt calculated net revenue after full refunds by stall. You can return to the Mission Board now, or run the optional “Check my method” round below.
                             </p>
                           </div>
                           <button

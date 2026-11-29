@@ -974,15 +974,43 @@ export const FighterArenaWorld: React.FC<FighterArenaWorldProps> = ({
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
                   />
                   {duelError && (
-                    <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2">
-                      <span>{duelError}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleLockP2AndReveal(true)}
-                        className="rounded bg-amber-600 px-3 py-1.5 font-semibold text-white cursor-pointer"
-                      >
-                        Reveal using Demo Mode
-                      </button>
+                    <div
+                      role="alert"
+                      data-testid="duel-error-banner"
+                      className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-100 space-y-2.5"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                        <div>
+                          <p className="font-semibold">Live AI could not interpret the duel builds</p>
+                          <p className="mt-0.5 text-rose-200/90">{duelError}</p>
+                          <p className="mt-1 text-[11px] text-rose-200/80">
+                            Both Player 1’s locked prompt and your Player 2 prompt are preserved.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={duelLoading}
+                          onClick={() => handleLockP2AndReveal(false)}
+                          className="rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3 py-1.5 font-semibold text-white cursor-pointer"
+                        >
+                          Retry Live AI
+                        </button>
+                        <button
+                          type="button"
+                          disabled={duelLoading}
+                          data-testid="duel-demo-recovery-btn"
+                          onClick={() => {
+                            onModeChange('demo');
+                            handleLockP2AndReveal(true);
+                          }}
+                          className="rounded bg-amber-600 hover:bg-amber-500 px-3 py-1.5 font-semibold text-white cursor-pointer"
+                        >
+                          Reveal using Demo Mode
+                        </button>
+                      </div>
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-3">

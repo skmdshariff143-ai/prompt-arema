@@ -249,7 +249,7 @@ export const WebGroundingPanel: React.FC = () => {
                   setQuery(item.query);
                   setResult({
                     mode: 'live-search',
-                    modelUsed: 'gemini-4-hydrogen',
+                    modelUsed: 'gemini-3.1-flash-lite',
                     query: item.query,
                     answer: item.answerSummary,
                     sources: item.sources,

@@ -98,7 +98,7 @@ export const MISSIONS: MissionDefinition[] = [
     title: 'Build a quiz for the college tech fest',
     skillTaught: 'Specifying app behavior, edge cases, and reset rules',
     recommendedFirst: true,
-    imageUrl: '/src/assets/images/world_builder_lab_1795914770012.jpg',
+    imageUrl: '/images/worlds/world_builder_lab_1795914770012.jpg',
     imageAlt: 'Sunlit app workshop desk with modular blue and white quiz tiles and tactile brass dials',
     brief:
       'The college tech fest committee needs a quick booth quiz using their three official trivia questions. Students should see one question at a time, earn 1 point per correct answer, only score once per question, and have a Restart button that clears their progress back to question 1.',
@@ -143,7 +143,7 @@ export const MISSIONS: MissionDefinition[] = [
     worldName: 'World 2 · Creative Studio',
     title: 'Design the college tech-fest poster',
     skillTaught: 'Writing clear visual constraints and separating prompt quality from image luck',
-    imageUrl: '/src/assets/images/world_creative_studio_1795914769650.jpg',
+    imageUrl: '/images/worlds/world_creative_studio_1795914769650.jpg',
     imageAlt: 'Graphic poster studio table with purple sheet, gold ink jar, screenprint roller, and toy robot',
     brief:
       'Create a bold welcome poster for first-year students attending the campus tech fest. The print team will stamp a registration QR code in the lower-right corner after printing, so that area must stay clean and uncluttered.',
@@ -187,7 +187,7 @@ export const MISSIONS: MissionDefinition[] = [
     worldName: 'World 3 · Fighter Arena',
     title: 'Defend the Crystal',
     skillTaught: 'Balancing resource budgets, tactical rules, and conflict priorities',
-    imageUrl: '/src/assets/images/world_fighter_arena_1795914770891.jpg',
+    imageUrl: '/images/worlds/world_fighter_arena_1795914770891.jpg',
     imageAlt: 'Top-down stone courtyard arena with a glowing sapphire crystal in a gilded brass defense ring',
     brief:
       'Design a fantasy guardian to protect the center crystal for 30 simulated seconds against a nimble Crystal Scout who tries to lure defenders away before flanking the crystal. You can also test two guardians head-to-head in a local two-player Prompt Duel.',
@@ -230,19 +230,20 @@ export const MISSIONS: MissionDefinition[] = [
     worldName: 'World 4 · Data Detective',
     title: 'Which stall earned the most?',
     skillTaught: 'Defining exact metrics, resolving ambiguity, and checking methods on changed data',
-    imageUrl: '/src/assets/images/world_data_detective_1795916750091.jpg',
+    imageUrl: '/images/worlds/world_data_detective_1795916750091.jpg',
     imageAlt: 'Sunlit festival ledger desk with stall tally cards, rupee coins, and a brass magnifying lens',
     brief:
-      'The college tech-fest organizer wants to know which stall earned the most net revenue after full refunds. Write instructions for an AI analyst to examine the stall sales table. The app executes the exact analysis your prompt requests—even if it answers a different question than the organizer asked.',
+      'The college tech-fest organizer wants to know which stall kept the most net revenue after full refunds. Inspect the stall sales table, verify the formula yourself using (units sold − units refunded) × unit price summed by stall, and write instructions for an AI analyst. The app runs whatever calculation your prompt asks for—even if it answers a different question than the organizer asked.',
     limits: [
       'Prices are in ₹ (rupees). Units sold include units that were later refunded, and each refunded unit gets a full refund.',
       'Totals and rankings are calculated deterministically by application code from the table—never invented by the AI.',
+      'You can verify any calculated stall total by multiplying each item’s kept units by its price and summing rows that share a stall.',
     ],
     successCriteria: [
       'Defines net revenue after full refunds: (units sold − units refunded) × unit price',
-      'Sums both items sold by the same stall (Robotics Sensor kit + Robot badge)',
-      'Ranks stalls highest first and shows Robotics at #1 (₹10,000)',
-      'Passes the "Check my method" round when Gaming refunds drop from 20 to 5',
+      'Sums all items belonging to the same stall into one stall total',
+      'Ranks stalls highest first and reveals the winning stall with verifiable totals (completes the mission—including on Attempt #1)',
+      'Optional follow-up: use "Check my method" to test how your saved rule adapts when refund counts change',
     ],
     allowedActions: [
       'Specify exact metric (net revenue after refunds, gross revenue before refunds, or units sold)',
@@ -254,16 +255,16 @@ export const MISSIONS: MissionDefinition[] = [
     starterPrompt: 'Which stall sold the most units?',
     hints: {
       observation:
-        'Look at the interpreted metric and the dataset: Food sold the most units (100), Gaming had the highest gross revenue before refunds (₹12,000), and Robotics has two rows (Sensor kit + Robot badge).',
+        'Check how the interpreted metric treats refunded units, and notice that one stall appears across two separate item rows in the table that must be combined.',
       guidingQuestion:
         'How should the analyst account for refunded units and combine multiple items belonging to the same stall?',
       sampleInstruction:
         'Calculate net revenue after full refunds for each stall by subtracting units refunded from units sold and multiplying by unit price. Sum all items for each stall, rank them highest first, and show the totals.',
     },
     demoSupportedInstructions: [
-      'Units sold: "Which stall sold the most units?" → Food (100 units)',
-      'Gross revenue: "Which stall had the highest gross revenue before refunds?" → Gaming (₹12,000)',
-      'Net revenue: "Calculate revenue after full refunds for each stall. Rank them highest first and show the totals." or "money kept after returns" → Robotics (₹10,000)',
+      'Units sold: "Which stall sold the most units?"',
+      'Gross revenue: "Which stall had the highest gross revenue before refunds?"',
+      'Net revenue: "Calculate revenue after full refunds for each stall. Rank them highest first and show the totals." or "money kept after returns"',
       'Ambiguous prompt: "Which stall did best?" → asks you to clarify what "best" means',
       'Grouping & sort: "by stall" vs "by item", "highest first" vs "lowest first"',
     ],
@@ -274,7 +275,7 @@ export const MISSIONS: MissionDefinition[] = [
     worldName: 'World 5 · Research Desk',
     title: 'The venue changed. What should students know?',
     skillTaught: 'Selecting authoritative sources, verifying exact citations, and flagging missing evidence',
-    imageUrl: '/src/assets/images/world_research_desk_1795918341474.jpg',
+    imageUrl: '/images/worlds/world_research_desk_1795918341474.jpg',
     imageAlt: 'Sunlit editorial research desk with dated campus notices, highlighted quote cards, and a brass magnifying lens',
     brief:
       'A college tech-fest organizer needs a short, verifiable student announcement for the robotics workshop. Students want to know where the workshop will take place, when it starts, and whether they will receive a participation certificate. Read the three dated source documents below and write a prompt for the AI research assistant.',
@@ -320,42 +321,43 @@ export const MISSIONS: MissionDefinition[] = [
     title: 'One registration, one confirmation',
     skillTaught: 'Transferring duplicate-handling rules from apps to workflow automation',
     requiresMission: 'builder',
-    imageUrl: '/src/assets/images/world_graduation_workflow_1795914772450.jpg',
+    imageUrl: '/images/worlds/world_graduation_workflow_1795914772450.jpg',
     imageAlt: 'Mechanical registration sorting desk with ticket cards passing through a brass duplicate gate to one emerald checkmark stamp',
     brief:
-      'A college organizer is getting complaints because students who press Submit twice receive two confirmation emails and duplicate seats. Write instructions for the registration workflow so every valid student gets exactly one confirmation — even when Submit is clicked twice.',
+      'A college organizer is getting complaints because students who press Submit twice—or re-submit with a different email—receive duplicate confirmations, while two students sharing a family/lab email must both be allowed to register. Write instructions for the registration workflow so every valid student gets exactly one confirmation.',
     limits: [
       'Unlocks after completing World 1 (Builder Lab).',
-      'Tested against a real sequence: normal signup, rapid double-click duplicate, second unique student, and missing-email submission.',
+      'Tested against 6 events: normal signup, rapid double-click, second unique student, missing email, two students sharing one email, and the same student changing email.',
     ],
     successCriteria: [
-      'First valid student submission sends exactly 1 confirmation',
-      'A duplicate double-click for the same student sends 0 additional confirmations',
-      'A second distinct student still receives 1 confirmation',
+      'First valid student submission sends 1 confirmation; rapid double-click sends 0 extra confirmations',
+      'A distinct student sharing an email address still receives 1 confirmation',
+      'The same student re-submitting with a changed email is blocked as a duplicate',
       'A submission with a missing email is rejected with 0 confirmations',
     ],
     allowedActions: [
-      'Deduplicate by email address or submission ID',
+      'Deduplicate by student ID (recommended), email address, or submission ID',
       'Disable/lock Submit while the first request is in flight',
       'Require a valid email before creating a registration',
-      'Return a friendly "already registered" notice instead of resending email',
+      'Return a friendly "already registered" notice instead of resending confirmation',
     ],
     starterLabel: 'Load starter draft (sends duplicate emails)',
     starterPrompt:
       'When someone clicks Submit on the event registration form, immediately send them a confirmation email every time the button is pressed.',
     hints: {
       observation:
-        'Look at Step 2 in the workflow trace — Maya pressed Submit a second time 0.4 seconds later and triggered an extra confirmation.',
+        'Inspect all 6 trace events: Maya clicks twice, Noah (STU-104) shares Maya’s email, and Maya (STU-101) later re-submits with a different email.',
       guidingQuestion:
-        'Just like locking a quiz question after the first score, how should the workflow recognize that the same email or submission already succeeded?',
+        'Which identifier stays the same when one student changes email, yet stays different when two students share an email?',
       sampleInstruction:
-        'Require a valid email address before accepting a registration. Lock the Submit button while processing, and check existing registrations by email address so duplicates are ignored. Send a confirmation email only for brand-new registrations, and show an "Already registered" notice for repeat clicks.',
+        'Require a valid email address before accepting a registration. Register once per student ID, lock the Submit button while processing, ignore duplicate submissions, and send one confirmation per student.',
     },
     demoSupportedInstructions: [
-      'Deduplication: "check by email", "prevent duplicates", "one confirmation per email", or "submission ID"',
+      'Student-ID deduplication (handles shared & changed emails): "register once per student ID", "deduplicate by student ID"',
+      'Email or submission-ID deduplication (honored as written so you can compare behavior): "check by email" or "by submission ID"',
       'UI lock: "disable/lock submit button while processing"',
       'Validation: "require valid email" / "reject missing email"',
-      'Confirmation rule: "send confirmation only once / for new registrations"',
+      'Confirmation rule: "send one confirmation per student / for new registrations only"',
     ],
   },
 ];

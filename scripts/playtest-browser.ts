@@ -1,7 +1,12 @@
+import fs from 'node:fs';
 import { chromium, Page } from 'playwright-core';
 
-const CHROMIUM_EXEC = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
-const BASE_URL = 'http://localhost:3000';
+const DEFAULT_CHROMIUM_EXEC = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
+const ENV_CHROMIUM_EXEC =
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CHROMIUM_PATH;
+const CHROMIUM_EXEC =
+  ENV_CHROMIUM_EXEC || (fs.existsSync(DEFAULT_CHROMIUM_EXEC) ? DEFAULT_CHROMIUM_EXEC : undefined);
+const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 interface CheckLog {
   viewport: string;
@@ -577,7 +582,7 @@ async function runResearchDeskJourney(page: Page, viewport: 'desktop' | 'phone')
 
 async function main() {
   const browser = await chromium.launch({
-    executablePath: CHROMIUM_EXEC,
+    ...(CHROMIUM_EXEC ? { executablePath: CHROMIUM_EXEC } : {}),
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
