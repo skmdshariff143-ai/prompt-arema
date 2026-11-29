@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, Lock } from 'lucide-react';
+import { ArrowRight, Box, CheckCircle2, Lock } from 'lucide-react';
 import { MISSIONS } from '../missions/registry';
 import { MissionDefinition, SkillEvidence, WorldId } from '../types/game';
 
@@ -7,6 +7,7 @@ interface HomeMissionBoardProps {
   completedMissions: WorldId[];
   skills: SkillEvidence[];
   onPlayMission: (id: WorldId) => void;
+  onPlayArena3d: () => void;
   onOpenSkills: () => void;
 }
 
@@ -41,6 +42,7 @@ export const HomeMissionBoard: React.FC<HomeMissionBoardProps> = ({
   completedMissions,
   skills,
   onPlayMission,
+  onPlayArena3d,
   onOpenSkills,
 }) => {
   const mainWorlds = MISSIONS.filter((m) => m.id !== 'graduation');
@@ -61,7 +63,7 @@ export const HomeMissionBoard: React.FC<HomeMissionBoardProps> = ({
             Write a prompt. Test what it builds. Make it better.
           </h1>
           <p className="mt-3 text-base leading-relaxed text-slate-600">
-            Practice giving clear instructions across software building, visual design, and strategy simulations. Every attempt shows what the AI understood, what happened under real testing, and what to refine next.
+            Practice giving clear instructions across software building, visual design, strategy simulations, data analysis, and source-grounded research. Every attempt shows what the AI understood, what happened under real testing, and what to refine next.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
@@ -87,7 +89,7 @@ export const HomeMissionBoard: React.FC<HomeMissionBoardProps> = ({
           </div>
         </section>
 
-        {/* Three Core Illustrated Worlds */}
+        {/* Five Core Illustrated Worlds */}
         <section aria-labelledby="worlds-heading" className="mt-10">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="worlds-heading" className="font-display text-xl font-bold text-slate-950">
@@ -98,7 +100,7 @@ export const HomeMissionBoard: React.FC<HomeMissionBoardProps> = ({
             </p>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {mainWorlds.map((mission) => {
               const isDone = completedMissions.includes(mission.id);
               const ctaClass = mission.recommendedFirst
@@ -150,6 +152,40 @@ export const HomeMissionBoard: React.FC<HomeMissionBoardProps> = ({
                 </article>
               );
             })}
+          </div>
+        </section>
+
+        {/* Interactive 3D Game Showcase: Crystal Bastion 3D */}
+        <section aria-labelledby="arena3d-heading" className="mt-10">
+          <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0F172A] text-slate-100 shadow-sm">
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
+              <div className="p-6 sm:p-7 lg:col-span-8">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400">
+                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Interactive Three.js 3D Arena · Real-Time Defense</span>
+                </div>
+                <h2
+                  id="arena3d-heading"
+                  className="mt-2 font-display text-2xl font-bold text-white"
+                >
+                  Crystal Bastion 3D
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300 max-w-2xl">
+                  Take direct control of the Guardian in a live 3D twilight courtyard. Dodge telegraphed strikes, unleash Frost Pulse waves across 4 escalating assaults, switch camera angles, and compete on the Top Defenders leaderboard.
+                </p>
+              </div>
+              <div className="flex items-center justify-start lg:justify-end p-6 pt-0 lg:pt-6 lg:col-span-4">
+                <button
+                  type="button"
+                  onClick={onPlayArena3d}
+                  data-testid="launch-arena3d-btn"
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 px-6 py-3 text-sm font-bold text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span>Play Crystal Bastion 3D</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 

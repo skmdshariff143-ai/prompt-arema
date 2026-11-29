@@ -4,6 +4,7 @@ import {
   QuizLayoutMode,
   QuizLockBehavior,
   QuizQuestion,
+  QuizRuleAttribution,
   QuizTestResult,
 } from '../types/game';
 
@@ -140,30 +141,408 @@ export function applyQuizAction(
   return state;
 }
 
+function extractVerbatimPhrase(prompt: string, patterns: RegExp[]): string | null {
+  for (const rx of patterns) {
+    const match = prompt.match(rx);
+    if (match && match[0]) {
+      return match[0].trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Honestly distinguishes observed passing behavior from evidence in the player's prompt.
+ * Never fabricates a quote; reports "default" when a rule came from QUIZ_DOCUMENTED_DEFAULTS
+ * and "uncertain" when attribution cannot be verified cleanly.
+ */
+export function attributeQuizTestToPrompt(
+  testId: string,
+  prompt: string,
+  config: QuizConfig,
+  passed: boolean
+): QuizRuleAttribution {
+  const cleanPrompt = prompt.trim();
+  const assumptionsLower = config.assumptions.join(' ').toLowerCase();
+  const specifiedLower = config.specifiedByPlayer.join(' ').toLowerCase();
+
+  if (!passed) {
+    return {
+      source: 'prompt',
+      label: 'Check failed',
+      explanation:
+        'Observed behavior did not meet this criterion. Inspect the Expected vs Actual values and revise your prompt.',
+    };
+  }
+
+  if (testId === 'layout-single') {
+    const phrase = extractVerbatimPhrase(cleanPrompt, [
+      /one\s+(?:quiz\s+)?question\s+at\s+a\s+time/i,
+      /single\s+question(?:\s+at\s+a\s+time|\s+per\s+(?:screen|page))?/i,
+      /step\s+by\s+step/i,
+      /one\s+by\s+one/i,
+    ]);
+    if (phrase) {
+      return {
+        source: 'prompt',
+        label: 'Prompt instruction',
+        matchedPhrase: phrase,
+        explanation: `Passed — matched your instruction: "${phrase}".`,
+      };
+    }
+    if (/layout|one question/.test(assumptionsLower)) {
+      return {
+        source: 'default',
+        label: 'Builder default',
+        explanation:
+          'Layout passed. The builder supplied one-question-at-a-time layout by default.',
+      };
+    }
+    if (/layout|one question/.test(specifiedLower)) {
+      return {
+        source: 'uncertain',
+        label: 'Attribution uncertain',
+        explanation:
+          'Layout passed, but attribution is uncertain—no exact layout phrase was matched verbatim in your prompt.',
+      };
+    }
+    return {
+      source: 'default',
+      label: 'Builder default',
+      explanation:
+        'Layout passed. The builder supplied one-question-at-a-time layout by default.',
+    };
+  }
+
+  if (testId === 'correct-one-point') {
+    const phrase = extractVerbatimPhrase(cleanPrompt, [
+      /(?:award|give|earn|worth)?\s*(?:1|one)\s*(?:point|pt)\s*(?:per|for\s+(?:each|every|a))?\s*(?:correct|right)(?:\s+answer)?/i,
+      /(?:correct|right)\s+answer(?:s)?\s*(?:earns?|gives?|gets?|worth|is)\s*(?:1|one)\s*(?:point|pt)/i,
+      /\b(?:1|one)\s+point\b/i,
+    ]);
+    if (phrase) {
+      return {
+        source: 'prompt',
+        label: 'Prompt instruction',
+        matchedPhrase: phrase,
+        explanation: `Scoring passed — matched your instruction: "${phrase}".`,
+      };
+    }
+    if (/points per correct|defaulted to 1 point|scoring/.test(assumptionsLower)) {
+      return {
+        source: 'default',
+        label: 'Builder default',
+        explanation:
+          'Correct-answer scoring passed. The builder supplied 1 point per correct answer by default.',
+      };
+    }
+    if (/scoring|1 point|points/.test(specifiedLower)) {
+      return {
+        source: 'uncertain',
+        label: 'Attribution uncertain',
+        explanation:
+          'Correct-answer scoring passed, but attribution is uncertain—your prompt did not contain an exact 1-point phrase.',
+      };
+    }
+    return {
+      source: 'default',
+      label: 'Builder default',
+      explanation:
+        'Correct-answer scoring passed. The builder supplied 1 point per correct answer by default.',
+    };
+  }
+
+  if (testId === 'wrong-zero-points') {
+    const phrase = extractVerbatimPhrase(cleanPrompt, [
+      /(?:0|zero|no)\s*(?:point|points|pt|pts)\s*(?:for|on)?\s*(?:a\s+|each\s+)?(?:wrong|incorrect)(?:\s+answer)?/i,
+      /(?:wrong|incorrect)\s+answer(?:s)?\s*(?:earns?|gives?|gets?|worth)?\s*(?:0|zero|no)\s*(?:point|points|pt|pts)/i,
+    ]);
+    if (phrase) {
+      return {
+        source: 'prompt',
+        label: 'Prompt instruction',
+        matchedPhrase: phrase,
+        explanation: `Wrong-answer scoring passed — matched your instruction: "${phrase}".`,
+      };
+    }
+    if (/wrong answer|0 points/.test(assumptionsLower)) {
+      return {
+        source: 'default',
+        label: 'Builder default',
+        explanation:
+          'Wrong-answer scoring passed. The builder supplied 0 points for wrong answers by default.',
+      };
+    }
+    if (/wrong/.test(specifiedLower)) {
+      return {
+        source: 'uncertain',
+        label: 'Attribution uncertain',
+        explanation:
+          'Wrong-answer scoring passed, but attribution is uncertain—no exact wrong-answer score phrase was matched verbatim.',
+      };
+    }
+    return {
+      source: 'default',
+      label: 'Builder default',
+      explanation:
+        'Wrong-answer scoring passed. The builder supplied 0 points for wrong answers by default.',
+    };
+  }
+
+  if (testId === 'no-double-score') {
+    const phrase = extractVerbatimPhrase(cleanPrompt, [
+      /lock(?:\s+each|\s+the)?\s+(?:question|answer)s?\s+after(?:\s+the)?\s+(?:first|1st)?\s*(?:answer|click|attempt)?/i,
+      /(?:only\s+)?one\s+(?:scored\s+)?attempt\s+per\s+question/i,
+      /cannot\s+(?:earn|add|score)\s+a\s+(?:second|extra)\s+point/i,
+      /clicking\s+(?:the\s+same\s+)?(?:answer\s+)?twice\s+(?:cannot|can't|does\s+not|should\s+not)[^.!?\n]*/i,
+      /(?:only\s+score\s+once|no\s+double[- ]?scor\w+|once\s+per\s+question|disable\s+after\s+(?:first\s+)?(?:click|answer))/i,
+      /\block\b[^.!?\n]{0,40}/i,
+    ]);
+    if (phrase) {
+      return {
+        source: 'prompt',
+        label: 'Prompt instruction',
+        matchedPhrase: phrase,
+        explanation: `Single-attempt locking passed — matched your instruction: "${phrase}".`,
+      };
+    }
+    if (/repeat-click|locking|lock/.test(assumptionsLower)) {
+      return {
+        source: 'default',
+        label: 'Builder default',
+        explanation:
+          'Single-attempt locking passed. The builder supplied answer locking by default.',
+      };
+    }
+    if (/lock|attempt|once/.test(specifiedLower)) {
+      return {
+        source: 'uncertain',
+        label: 'Attribution uncertain',
+        explanation:
+          'Single-attempt locking passed, but attribution is uncertain—no exact locking phrase was matched verbatim in your prompt.',
+      };
+    }
+    return {
+      source: 'default',
+      label: 'Builder default',
+      explanation:
+        'Single-attempt locking passed. The builder supplied answer locking by default.',
+    };
+  }
+
+  if (testId === 'restart-clears-progress') {
+    const scoreResetPhrase = extractVerbatimPhrase(cleanPrompt, [
+      /restart(?:\s+button)?\s+(?:should|must|that|to)?[^.!?\n]*(?:clear|reset|zero|set\s+to\s+0|back\s+to\s+0)[^.!?\n]*score[^.!?\n]*/i,
+      /restart(?:\s+button)?\s+(?:should|must|that|to)?[^.!?\n]*(?:clear|reset)(?:s|ing)?\s+(?:the\s+|my\s+|their\s+)?(?:score|points?)(?:\s+to\s+(?:0|zero))?/i,
+      /(?:clear|reset)(?:s|ing)?\s+(?:the\s+|my\s+|their\s+)?(?:score|points?)(?:\s+to\s+(?:0|zero))?/i,
+      /(?:score|points?)\s+(?:back\s+)?to\s+(?:0|zero)/i,
+    ]);
+
+    const returnQ1Phrase = extractVerbatimPhrase(cleanPrompt, [
+      /(?:return|go(?:es)?|jump(?:s)?|back|start(?:s|ing)?)\s+(?:back\s+)?(?:to|at|from)\s+(?:question\s*(?:1|one)|q1|the\s+(?:first\s+question|beginning|start))/i,
+      /(?:first\s+question|question\s*(?:1|one)|q1)/i,
+    ]);
+
+    const clearsAllProgressPhrase = extractVerbatimPhrase(cleanPrompt, [
+      /(?:clear|reset)(?:s|ing)?\s+(?:all\s+|their\s+|my\s+|the\s+)?progress/i,
+      /start\s+over\s+from\s+(?:scratch|the\s+beginning)/i,
+    ]);
+
+    const effectiveScorePhrase = scoreResetPhrase ?? clearsAllProgressPhrase;
+    const effectiveReturnPhrase = returnQ1Phrase ?? clearsAllProgressPhrase;
+
+    const buttonOnlyPhrase = extractVerbatimPhrase(cleanPrompt, [
+      /(?:add|include|with)?\s*(?:a\s+)?(?:restart|reset|start\s+over)\s*(?:button)?/i,
+    ]);
+
+    if (effectiveScorePhrase && effectiveReturnPhrase) {
+      const combinedMatched =
+        effectiveScorePhrase === effectiveReturnPhrase
+          ? effectiveScorePhrase
+          : `${effectiveScorePhrase}; ${effectiveReturnPhrase}`;
+      return {
+        source: 'prompt',
+        label: 'Prompt instruction',
+        matchedPhrase: effectiveScorePhrase,
+        explanation: `Restart passed — both score reset and returning to Question 1 matched your prompt ("${combinedMatched}").`,
+        subRules: [
+          {
+            rule: 'Clear score to 0',
+            source: 'prompt',
+            label: 'Prompt instruction',
+            matchedPhrase: effectiveScorePhrase,
+            detail: `Matched your prompt: "${effectiveScorePhrase}".`,
+          },
+          {
+            rule: 'Return to Question 1',
+            source: 'prompt',
+            label: 'Prompt instruction',
+            matchedPhrase: effectiveReturnPhrase,
+            detail: `Matched your prompt: "${effectiveReturnPhrase}".`,
+          },
+        ],
+      };
+    }
+
+    if (effectiveScorePhrase && !effectiveReturnPhrase) {
+      return {
+        source: 'uncertain',
+        label: 'Partial prompt + default',
+        matchedPhrase: effectiveScorePhrase,
+        explanation: `Score reset matched your instruction: "${effectiveScorePhrase}". Returning to Question 1 was supplied by builder default.`,
+        subRules: [
+          {
+            rule: 'Clear score to 0',
+            source: 'prompt',
+            label: 'Prompt instruction',
+            matchedPhrase: effectiveScorePhrase,
+            detail: `Matched your instruction: "${effectiveScorePhrase}".`,
+          },
+          {
+            rule: 'Return to Question 1',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Not stated in your prompt — supplied by builder default.',
+          },
+        ],
+      };
+    }
+
+    if (!effectiveScorePhrase && effectiveReturnPhrase) {
+      return {
+        source: 'uncertain',
+        label: 'Partial prompt + default',
+        matchedPhrase: effectiveReturnPhrase,
+        explanation: `Returning to Question 1 matched your instruction: "${effectiveReturnPhrase}". Clearing the score to 0 was supplied by builder default.`,
+        subRules: [
+          {
+            rule: 'Clear score to 0',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Not stated in your prompt — supplied by builder default.',
+          },
+          {
+            rule: 'Return to Question 1',
+            source: 'prompt',
+            label: 'Prompt instruction',
+            matchedPhrase: effectiveReturnPhrase,
+            detail: `Matched your instruction: "${effectiveReturnPhrase}".`,
+          },
+        ],
+      };
+    }
+
+    if (buttonOnlyPhrase) {
+      return {
+        source: 'uncertain',
+        label: 'Partial prompt + default',
+        matchedPhrase: buttonOnlyPhrase,
+        explanation: `Restart passed — your prompt asked for "${buttonOnlyPhrase}", while clearing the score to 0 and returning to Question 1 were supplied by builder default.`,
+        subRules: [
+          {
+            rule: 'Clear score to 0',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Not stated in your prompt — supplied by builder default.',
+          },
+          {
+            rule: 'Return to Question 1',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Not stated in your prompt — supplied by builder default.',
+          },
+        ],
+      };
+    }
+
+    if (/restart/.test(assumptionsLower)) {
+      return {
+        source: 'default',
+        label: 'Builder default',
+        explanation: 'Restart passed. The builder supplied this rule by default.',
+        subRules: [
+          {
+            rule: 'Clear score to 0',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Supplied by builder default.',
+          },
+          {
+            rule: 'Return to Question 1',
+            source: 'default',
+            label: 'Builder default',
+            detail: 'Supplied by builder default.',
+          },
+        ],
+      };
+    }
+
+    if (/restart/.test(specifiedLower)) {
+      return {
+        source: 'uncertain',
+        label: 'Attribution uncertain',
+        explanation:
+          'Restart passed, but it is uncertain whether your prompt specified the reset details or the builder assumed them.',
+      };
+    }
+
+    return {
+      source: 'default',
+      label: 'Builder default',
+      explanation: 'Restart passed. The builder supplied this rule by default.',
+      subRules: [
+        {
+          rule: 'Clear score to 0',
+          source: 'default',
+          label: 'Builder default',
+          detail: 'Supplied by builder default.',
+        },
+        {
+          rule: 'Return to Question 1',
+          source: 'default',
+          label: 'Builder default',
+          detail: 'Supplied by builder default.',
+        },
+      ],
+    };
+  }
+
+  return {
+    source: 'uncertain',
+    label: 'Attribution uncertain',
+    explanation: 'This check passed, but attribution to a specific prompt phrase is uncertain.',
+  };
+}
+
 /**
  * Runs real interaction tests against applyQuizAction and returns
- * factual expected-vs-actual evidence with replayable click scripts.
+ * factual expected-vs-actual evidence with replayable click scripts
+ * and honest prompt-vs-default attribution.
  */
 export function runQuizTests(
   config: QuizConfig,
-  questions: QuizQuestion[] = TECH_FEST_QUIZ_QUESTIONS
+  questions: QuizQuestion[] = TECH_FEST_QUIZ_QUESTIONS,
+  prompt = ''
 ): QuizTestResult[] {
   const results: QuizTestResult[] = [];
   const q0 = questions[0];
   const wrongOption0 = q0.correctIndex === 0 ? 1 : 0;
 
   // Test 0: One question at a time layout
-  results.push({
-    id: 'layout-single',
-    name: 'Shows one question at a time',
-    passed: config.layoutMode === 'one-at-a-time',
-    expected: 'One question visible at a time with Next navigation',
-    actual:
-      config.layoutMode === 'one-at-a-time'
+  {
+    const passed = config.layoutMode === 'one-at-a-time';
+    results.push({
+      id: 'layout-single',
+      name: 'Shows one question at a time',
+      passed,
+      expected: 'One question visible at a time with Next navigation',
+      actual: passed
         ? 'One question visible at a time'
         : `All ${questions.length} questions rendered on one page at once`,
-    replaySteps: [],
-  });
+      replaySteps: [],
+      attribution: attributeQuizTestToPrompt('layout-single', prompt, config, passed),
+    });
+  }
 
   // Test 1: Correct answer earns exactly 1 point
   {
@@ -174,10 +553,11 @@ export function runQuizTests(
       config,
       questions
     );
+    const passed = st.score === 1;
     results.push({
       id: 'correct-one-point',
       name: 'Correct answer earns exactly 1 point',
-      passed: st.score === 1,
+      passed,
       expected: 'Score after 1 correct answer: 1',
       actual: `Score after 1 correct answer: ${st.score}`,
       replaySteps: [
@@ -188,6 +568,7 @@ export function runQuizTests(
           label: `Click correct answer "${q0.options[q0.correctIndex]}" on Q1`,
         },
       ],
+      attribution: attributeQuizTestToPrompt('correct-one-point', prompt, config, passed),
     });
   }
 
@@ -200,10 +581,11 @@ export function runQuizTests(
       config,
       questions
     );
+    const passed = st.score === 0;
     results.push({
       id: 'wrong-zero-points',
       name: 'Wrong answer earns 0 points',
-      passed: st.score === 0,
+      passed,
       expected: 'Score after 1 wrong answer: 0',
       actual: `Score after 1 wrong answer: ${st.score}`,
       replaySteps: [
@@ -214,6 +596,7 @@ export function runQuizTests(
           label: `Click wrong answer "${q0.options[wrongOption0]}" on Q1`,
         },
       ],
+      attribution: attributeQuizTestToPrompt('wrong-zero-points', prompt, config, passed),
     });
   }
 
@@ -255,6 +638,7 @@ export function runQuizTests(
           label: `Click "${q0.options[q0.correctIndex]}" again (2nd time)`,
         },
       ],
+      attribution: attributeQuizTestToPrompt('no-double-score', prompt, config, passed),
     });
   }
 
@@ -290,6 +674,7 @@ export function runQuizTests(
         { type: 'next', label: 'Advance to Question 2' },
         { type: 'restart', label: 'Click Restart' },
       ],
+      attribution: attributeQuizTestToPrompt('restart-clears-progress', prompt, config, passed),
     });
   }
 

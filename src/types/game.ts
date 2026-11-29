@@ -1,4 +1,4 @@
-export type WorldId = 'builder' | 'creative' | 'fighter' | 'graduation';
+export type WorldId = 'builder' | 'creative' | 'fighter' | 'data' | 'research' | 'graduation';
 
 export type GenerationMode = 'live-ai' | 'demo';
 
@@ -76,6 +76,24 @@ export interface QuizConfig {
   specifiedByPlayer: string[];
 }
 
+export type AttributionSource = 'prompt' | 'default' | 'uncertain';
+
+export interface QuizRuleSubAttribution {
+  rule: string;
+  source: AttributionSource;
+  label: string;
+  matchedPhrase?: string;
+  detail: string;
+}
+
+export interface QuizRuleAttribution {
+  source: AttributionSource;
+  label: string;
+  explanation: string;
+  matchedPhrase?: string;
+  subRules?: QuizRuleSubAttribution[];
+}
+
 export interface QuizTestResult {
   id: string;
   name: string;
@@ -83,6 +101,7 @@ export interface QuizTestResult {
   expected: string;
   actual: string;
   replaySteps: QuizReplayStep[];
+  attribution?: QuizRuleAttribution;
 }
 
 export type QuizReplayStep =
@@ -323,6 +342,241 @@ export interface GraduationAttempt {
   allPassed: boolean;
 }
 
+// ---------------- WORLD 4: DATA DETECTIVE ----------------
+
+export interface StallSaleRow {
+  id: string;
+  stall: 'Robotics' | 'Gaming' | 'Food';
+  item: string;
+  unitsSold: number;
+  unitPrice: number;
+  unitsRefunded: number;
+}
+
+export type DataMetric =
+  | 'net_revenue'
+  | 'gross_revenue'
+  | 'units_sold'
+  | 'net_units'
+  | 'refund_amount'
+  | 'ambiguous';
+
+export type ResolvedDataMetric = Exclude<DataMetric, 'ambiguous'>;
+export type DataGrouping = 'stall' | 'item';
+export type DataSortDirection = 'desc' | 'asc';
+export type DataEvidenceMode = 'winner_only' | 'full_ranking' | 'totals_and_ranking';
+
+export interface DataPlanChoiceNote {
+  field: string;
+  choice: string;
+  sourceDetail?: string;
+  reason?: string;
+}
+
+export interface DataAnalysisPlan {
+  metric: DataMetric;
+  grouping: DataGrouping;
+  sortDirection: DataSortDirection;
+  evidenceMode: DataEvidenceMode;
+  needsClarification: boolean;
+  clarificationQuestion: string | null;
+  plainEnglishPlan: string;
+  fromPrompt: DataPlanChoiceNote[];
+  assumed: DataPlanChoiceNote[];
+  explicitUiOverride?: {
+    metric: ResolvedDataMetric;
+    label: string;
+    selectedAt: string;
+  } | null;
+}
+
+export interface DataItemBreakdown {
+  item: string;
+  unitsSold: number;
+  unitPrice: number;
+  unitsRefunded: number;
+  netUnits: number;
+  grossRevenue: number;
+  refundAmount: number;
+  netRevenue: number;
+}
+
+export interface DataRankedEntry {
+  rank: number;
+  key: string;
+  label: string;
+  itemsIncluded: string[];
+  itemBreakdown?: DataItemBreakdown[];
+  unitsSold: number;
+  unitsRefunded: number;
+  netUnits: number;
+  grossRevenue: number;
+  refundAmount: number;
+  netRevenue: number;
+  metricValue: number;
+  formattedValue: string;
+}
+
+export interface DataExecutionResult {
+  metricUsed: ResolvedDataMetric;
+  metricLabel: string;
+  unitKind: 'rupees' | 'units';
+  grouping: DataGrouping;
+  sortDirection: DataSortDirection;
+  rows: DataRankedEntry[];
+  winner: DataRankedEntry;
+  answersOrganizerQuestion: boolean;
+  alignmentNote: string;
+}
+
+export interface DataMethodCheckResult {
+  predictedWinner: 'Robotics' | 'Gaming' | 'Food';
+  actualWinner: string;
+  predictionCorrect: boolean;
+  result: DataExecutionResult;
+  completedAt: string;
+}
+
+export interface DataAttempt {
+  id: string;
+  attemptNumber: number;
+  createdAt: string;
+  prompt: string;
+  mode: GenerationMode;
+  modelUsed: string;
+  plan: DataAnalysisPlan;
+  execution: DataExecutionResult | null;
+  answersOrganizerQuestion: boolean;
+  methodCheck: DataMethodCheckResult | null;
+}
+
+// ---------------- WORLD 5: RESEARCH DESK ----------------
+
+export type ResearchDocId = 'D1' | 'D2' | 'D3' | 'D4';
+
+export interface ResearchDocument {
+  id: ResearchDocId;
+  title: string;
+  dateLabel: string;
+  body: string;
+  isNewEvidence?: boolean;
+}
+
+export type ResearchTopic =
+  | 'venue'
+  | 'date'
+  | 'start_time'
+  | 'arrival_time'
+  | 'certificates';
+
+export type ResearchSourceScope = 'all_available' | 'only_original_d1' | 'explicit_docs';
+
+export interface ResearchPlanNote {
+  field: string;
+  choice: string;
+  matchedPhrase?: string;
+  reason?: string;
+}
+
+export interface ResearchPlan {
+  topicsRequested: ResearchTopic[];
+  sourceScope: ResearchSourceScope;
+  allowedDocIds: ResearchDocId[];
+  preferUpdatedVenue: boolean;
+  requestedQuotesInPrompt: boolean;
+  requestedMissingCheckInPrompt: boolean;
+  needsClarification: boolean;
+  clarificationQuestion: string | null;
+  plainEnglishPlan: string;
+  fromPrompt: ResearchPlanNote[];
+  appSupplied: ResearchPlanNote[];
+  explicitUiOverride?: {
+    topicsRequested: ResearchTopic[];
+    label: string;
+    selectedAt: string;
+  } | null;
+}
+
+export interface ResearchCitationValidation {
+  valid: boolean;
+  exactMatch: boolean;
+  supportsTopic: boolean;
+  reason: string;
+}
+
+export interface ResearchCitation {
+  docId: ResearchDocId;
+  docTitle: string;
+  dateLabel: string;
+  quote: string;
+  validation: ResearchCitationValidation;
+}
+
+export type ResearchClaimStatus =
+  | 'verified'
+  | 'outdated_source_restricted'
+  | 'missing_in_sources'
+  | 'confirmed_with_condition';
+
+export interface ResearchClaimResult {
+  topic: ResearchTopic;
+  label: string;
+  statement: string;
+  valueSummary: string;
+  status: ResearchClaimStatus;
+  condition?: string;
+  supersedesDocId?: ResearchDocId;
+  citations: ResearchCitation[];
+  citationCreditSource: 'prompt' | 'app_default' | 'none';
+}
+
+export interface ResearchOrganizerCheck {
+  id: 'venue' | 'date' | 'start_time' | 'certificates';
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ResearchExecutionResult {
+  docPackIds: ResearchDocId[];
+  sourcesUsed: ResearchDocId[];
+  announcementText: string;
+  claims: ResearchClaimResult[];
+  followedPlayerPrompt: boolean;
+  promptFeedback: string;
+  satisfiesOrganizerBrief: boolean;
+  organizerFeedback: string;
+  organizerChecks: ResearchOrganizerCheck[];
+}
+
+export type ResearchNewEvidencePrediction =
+  | 'certificates'
+  | 'venue'
+  | 'schedule'
+  | 'none_restricted';
+
+export interface ResearchNewEvidenceResult {
+  predictedChange: ResearchNewEvidencePrediction;
+  actualChangedTopics: ResearchTopic[];
+  predictionCorrect: boolean;
+  updatedExecution: ResearchExecutionResult;
+  explanation: string;
+  completedAt: string;
+}
+
+export interface ResearchAttempt {
+  id: string;
+  attemptNumber: number;
+  createdAt: string;
+  prompt: string;
+  mode: GenerationMode;
+  modelUsed: string;
+  plan: ResearchPlan;
+  execution: ResearchExecutionResult | null;
+  satisfiesOrganizerBrief: boolean;
+  newEvidenceCheck: ResearchNewEvidenceResult | null;
+}
+
 // ---------------- PLAYER STATE & SETTINGS ----------------
 
 export interface AppSettings {
@@ -340,6 +594,8 @@ export interface PlayerState {
   builderAttempts: BuilderAttempt[];
   creativeAttempts: PosterAttempt[];
   fighterAttempts: FighterAttempt[];
+  dataAttempts: DataAttempt[];
+  researchAttempts: ResearchAttempt[];
   graduationAttempts: GraduationAttempt[];
   savedReplays: SavedBattleReplay[];
   settings: AppSettings;

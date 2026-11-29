@@ -1,7 +1,9 @@
 import {
   CriterionFeedback,
+  DataAnalysisPlan,
   FighterBuild,
   QuizConfig,
+  ResearchPlan,
   ServerConfigResponse,
   WorkflowConfig,
 } from '../types/game';
@@ -102,3 +104,167 @@ export async function requestWorkflowConfig(prompt: string, model: string) {
     { prompt, model }
   );
 }
+
+export async function requestDataPlan(prompt: string, model: string) {
+  return postJson<{ mode: 'live-ai'; modelUsed: string; plan: DataAnalysisPlan }>(
+    '/api/data/generate',
+    { prompt, model }
+  );
+}
+
+export async function requestResearchPlan(prompt: string, model: string) {
+  return postJson<{ mode: 'live-ai'; modelUsed: string; plan: ResearchPlan }>(
+    '/api/research/generate',
+    { prompt, model }
+  );
+}
+
+export interface WebSearchSource {
+  title: string;
+  uri: string;
+}
+
+export interface WebSearchVerifyResponse {
+  mode: 'live-search' | 'model-knowledge';
+  modelUsed: string;
+  query: string;
+  answer: string;
+  sources: WebSearchSource[];
+  searchQueries: string[];
+  notice?: string | null;
+  savedToAccount: boolean;
+}
+
+export async function requestWebSearchVerify(
+  query: string,
+  idToken?: string | null
+): Promise<WebSearchVerifyResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('/api/research/web-verify', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query }),
+    });
+  } catch {
+    throw new ApiRequestError(
+      'Could not reach the server to run live web verification.',
+      'NETWORK_ERROR',
+      0
+    );
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiRequestError(
+      typeof data.error === 'string' ? data.error : 'Live web verification failed.',
+      typeof data.code === 'string' ? data.code : 'MODEL_ERROR',
+      response.status
+    );
+  }
+  return data as WebSearchVerifyResponse;
+}
+
+export interface CloudProgressPayload {
+  stateJson: string;
+  completedCount: number;
+  updatedAt: string;
+}
+
+export interface Arena3dLeaderboardEntry {
+  id: number;
+  playerName: string;
+  score: number;
+  waveReached: number;
+  crystalHpPct: number;
+  createdAt: string;
+}
+
+export interface Arena3dLeaderboardResponse {
+  topScores: Arena3dLeaderboardEntry[];
+  personalBest: {
+    score: number;
+    waveReached: number;
+    crystalHpPct: number;
+  } | null;
+}
+
+export interface SavedSearchCheckItem {
+  id: number;
+  query: string;
+  answerSummary: string;
+  sources: WebSearchSource[];
+  createdAt: string;
+}
+
+async function authedJson<T>(
+  url: string,
+  idToken: string,
+  options: { method?: 'GET' | 'POST' | 'PUT'; body?: Record<string, unknown> } = {}
+): Promise<T> {
+  const res = await fetch(url, {
+    method: options.method ?? 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiRequestError(
+      typeof data.error === 'string' ? data.error : 'Account sync request failed.',
+      'SYNC_ERROR',
+      res.status
+    );
+  }
+  return data as T;
+}
+
+export async function fetchCloudProgress(idToken: string) {
+  return authedJson<{ progress: CloudProgressPayload | null }>('/api/cloud/progress', idToken);
+}
+
+export async function saveCloudProgress(
+  idToken: string,
+  stateJson: string,
+  completedCount: number
+) {
+  return authedJson<{ updatedAt: string; completedCount: number }>(
+    '/api/cloud/progress',
+    idToken,
+    {
+      method: 'PUT',
+      body: { stateJson, completedCount },
+    }
+  );
+}
+
+export async function fetchArena3dLeaderboard(idToken: string) {
+  return authedJson<Arena3dLeaderboardResponse>('/api/cloud/arena3d/leaderboard', idToken);
+}
+
+export async function submitArena3dScore(
+  idToken: string,
+  payload: { score: number; waveReached: number; crystalHpPct: number; playerName?: string }
+) {
+  return authedJson<Arena3dLeaderboardResponse & { saved: Arena3dLeaderboardEntry }>(
+    '/api/cloud/arena3d/scores',
+    idToken,
+    {
+      method: 'POST',
+      body: payload,
+    }
+  );
+}
+
+export async function fetchSavedSearchChecks(idToken: string) {
+  return authedJson<{ history: SavedSearchCheckItem[] }>('/api/cloud/search-checks', idToken);
+}
+
+

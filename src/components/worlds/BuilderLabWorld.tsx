@@ -12,6 +12,7 @@ import {
 import { ApiRequestError, requestBuilderQuiz } from '../../api/client';
 import {
   applyQuizAction,
+  attributeQuizTestToPrompt,
   buildDemoQuizConfig,
   createInitialQuizState,
   QUIZ_DOCUMENTED_DEFAULTS,
@@ -186,15 +187,35 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
 
   const handleRunTests = () => {
     if (!activeAttempt) return;
-    const results = runQuizTests(activeAttempt.config, TECH_FEST_QUIZ_QUESTIONS);
+    const results = runQuizTests(
+      activeAttempt.config,
+      TECH_FEST_QUIZ_QUESTIONS,
+      activeAttempt.prompt
+    );
     const allPassed = results.every((r) => r.passed);
     onUpdateAttemptTests(activeAttempt.id, results, allPassed);
     onRecordSkill('testing_output', 'Ran automated interaction tests on the Tech Fest quiz.');
-    if (allPassed) {
+    const promptBackedRules = results.filter(
+      (r) => r.passed && r.attribution?.source === 'prompt'
+    );
+    if (promptBackedRules.length >= 2) {
       onRecordSkill(
-        'conditional_behavior',
-        'Verified repeat-click lock and full restart reset rules in Builder Lab.'
+        'describing_constraints',
+        'Explicitly instructed quiz rules that matched automated Builder Lab tests.'
       );
+    }
+    if (allPassed) {
+      const explicitEdgeCase = results.some(
+        (r) =>
+          (r.id === 'no-double-score' || r.id === 'restart-clears-progress') &&
+          r.attribution?.source === 'prompt'
+      );
+      if (explicitEdgeCase) {
+        onRecordSkill(
+          'conditional_behavior',
+          'Explicitly specified repeat-click locking or restart reset rules in Builder Lab.'
+        );
+      }
       onMissionComplete();
     }
   };
@@ -247,9 +268,25 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
     }
     const firstFailed = activeAttempt.testResults.find((t) => !t.passed);
     if (!firstFailed) {
+      const resolvedAttributions = activeAttempt.testResults.map(
+        (t) =>
+          t.attribution ??
+          attributeQuizTestToPrompt(t.id, activeAttempt.prompt, activeAttempt.config, t.passed)
+      );
+      const defaultedCount = resolvedAttributions.filter(
+        (a) =>
+          a.source === 'default' ||
+          Boolean(a.subRules?.some((sub) => sub.source === 'default'))
+      ).length;
+      if (defaultedCount > 0) {
+        return {
+          tip: `All 5 interaction checks passed! Note that ${defaultedCount} of 5 checks relied partly or fully on builder defaults rather than your prompt wording. You can advance immediately, or practice stating those rules explicitly.`,
+          checkHow: 'You have unlocked the Graduation Challenge ("One registration, one confirmation").',
+        };
+      }
       return {
-        tip: 'Every interaction check passed! Compare two attempts to see what made the difference, or advance to the next world.',
-        checkHow: 'You have also unlocked the Graduation Challenge ("One registration, one confirmation").',
+        tip: 'Every interaction check passed and matched rules stated directly in your prompt! Compare two attempts to see what changed, or advance to the next world.',
+        checkHow: 'You have unlocked the Graduation Challenge ("One registration, one confirmation").',
       };
     }
     if (firstFailed.id === 'layout-single') {
@@ -395,7 +432,11 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
               <button
                 key={stepId}
                 type="button"
-                onClick={() => setMobileStep(stepId)}
+                onClick={() => {
+                  setMobileStep(stepId);
+                  if (stepId === 'compare') setRightTab('compare');
+                  if (stepId === 'test') setRightTab('preview');
+                }}
                 className={`min-h-[44px] rounded-lg px-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   mobileStep === stepId
                     ? 'bg-blue-700 text-white'
@@ -411,7 +452,7 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
         {/* Desktop 2-Column Split */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Brief + Prompt */}
-          <div className="space-y-6 lg:col-span-5">
+          <div className="min-w-0 space-y-6 lg:col-span-5">
             <div className={mobileStep === 'brief' || mobileStep === 'create' ? 'block' : 'hidden lg:block'}>
               <MissionBriefPanel
                 mission={mission}
@@ -485,7 +526,7 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
           </div>
 
           {/* Right Column: Creation Stage + Evidence + Compare */}
-          <div className="space-y-6 lg:col-span-7">
+          <div className="min-w-0 space-y-6 lg:col-span-7">
             {/* Desktop Tab Switcher + Attempt Picker */}
             <div className="hidden lg:flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
@@ -535,23 +576,33 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
             </div>
 
             {/* Compare View */}
-            {((rightTab === 'compare' && mobileStep !== 'test') || mobileStep === 'compare') && (
-              <div className={mobileStep === 'compare' ? 'block' : 'hidden lg:block'}>
-                <AttemptComparePanel
-                  attempts={comparableAttempts}
-                  leftId={compareLeftId}
-                  rightId={compareRightId}
-                  onSelectLeft={setCompareLeftId}
-                  onSelectRight={setCompareRightId}
-                />
-              </div>
-            )}
+            <div
+              className={
+                mobileStep === 'compare'
+                  ? rightTab === 'compare'
+                    ? 'block'
+                    : 'block lg:hidden'
+                  : rightTab === 'compare'
+                    ? 'hidden lg:block'
+                    : 'hidden'
+              }
+            >
+              <AttemptComparePanel
+                attempts={comparableAttempts}
+                leftId={compareLeftId}
+                rightId={compareRightId}
+                onSelectLeft={setCompareLeftId}
+                onSelectRight={setCompareRightId}
+              />
+            </div>
 
             {/* Main Preview & Test View */}
             <div
               className={
                 mobileStep === 'test'
-                  ? 'block space-y-6'
+                  ? rightTab === 'preview'
+                    ? 'block space-y-6'
+                    : 'block lg:hidden space-y-6'
                   : rightTab === 'preview'
                     ? 'hidden lg:block space-y-6'
                     : 'hidden'
@@ -776,52 +827,99 @@ export const BuilderLabWorld: React.FC<BuilderLabWorldProps> = ({
 
                     {activeAttempt.testResults ? (
                       <div className="mt-4 space-y-3">
-                        {activeAttempt.testResults.map((res) => (
-                          <div
-                            key={res.id}
-                            className={`rounded-lg border p-3.5 ${
+                        {activeAttempt.testResults.map((res) => {
+                          const attribution =
+                            res.attribution ??
+                            attributeQuizTestToPrompt(
+                              res.id,
+                              activeAttempt.prompt,
+                              activeAttempt.config,
                               res.passed
-                                ? 'border-emerald-200 bg-emerald-50/50'
-                                : 'border-rose-200 bg-rose-50/60'
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div className="flex items-start gap-2.5">
-                                {res.passed ? (
-                                  <CheckCircle2
-                                    className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <XCircle
-                                    className="mt-0.5 h-4 w-4 shrink-0 text-rose-700"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <div>
-                                  <p className="text-sm font-semibold text-slate-950">
-                                    {res.passed ? 'Passed: ' : 'Failed: '}
-                                    {res.name}
-                                  </p>
-                                  <p className="mt-1 font-mono text-xs text-slate-700 tabular-nums">
-                                    {res.expected} · {res.actual}
-                                  </p>
-                                </div>
-                              </div>
+                            );
+                          const attributionTone =
+                            attribution.source === 'prompt'
+                              ? 'text-emerald-800'
+                              : attribution.source === 'default'
+                                ? 'text-slate-600'
+                                : 'text-amber-800';
 
-                              {!res.passed && res.replaySteps.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleReplaySteps(res.name, res.replaySteps)}
-                                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50 whitespace-nowrap cursor-pointer"
-                                >
-                                  <Play className="h-3 w-3" aria-hidden="true" />
-                                  <span>Replay failing interaction</span>
-                                </button>
-                              )}
+                          return (
+                            <div
+                              key={res.id}
+                              className={`rounded-lg border p-3.5 ${
+                                res.passed
+                                  ? 'border-emerald-200 bg-emerald-50/50'
+                                  : 'border-rose-200 bg-rose-50/60'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5">
+                                  {res.passed ? (
+                                    <CheckCircle2
+                                      className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <XCircle
+                                      className="mt-0.5 h-4 w-4 shrink-0 text-rose-700"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <div className="space-y-1">
+                                    <p className="text-sm font-semibold text-slate-950">
+                                      {res.passed ? 'Passed: ' : 'Failed: '}
+                                      {res.name}
+                                    </p>
+                                    <p className="font-mono text-xs text-slate-700 tabular-nums">
+                                      {res.expected} · {res.actual}
+                                    </p>
+                                    {res.passed && (
+                                      <div className="space-y-1.5">
+                                        <p className={`text-xs leading-relaxed ${attributionTone}`}>
+                                          <span className="font-semibold">{attribution.label}:</span>{' '}
+                                          {attribution.explanation}
+                                        </p>
+                                        {attribution.subRules && attribution.subRules.length > 0 && (
+                                          <ul className="space-y-1 border-t border-slate-200/70 pt-1.5 text-[11px] text-slate-700">
+                                            {attribution.subRules.map((sub) => (
+                                              <li key={sub.rule}>
+                                                <span className="font-semibold text-slate-900">
+                                                  {sub.rule}
+                                                </span>{' '}
+                                                ·{' '}
+                                                <span
+                                                  className={
+                                                    sub.source === 'prompt'
+                                                      ? 'font-semibold text-emerald-800'
+                                                      : 'font-semibold text-slate-600'
+                                                  }
+                                                >
+                                                  {sub.label}
+                                                </span>
+                                                : {sub.detail}
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {!res.passed && res.replaySteps.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReplaySteps(res.name, res.replaySteps)}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50 whitespace-nowrap cursor-pointer"
+                                  >
+                                    <Play className="h-3 w-3" aria-hidden="true" />
+                                    <span>Replay failing interaction</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
 
                         {activeAttempt.allPassed && (
                           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4">

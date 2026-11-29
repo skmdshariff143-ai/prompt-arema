@@ -19,11 +19,15 @@ export function getDefaultPlayerState(): PlayerState {
       builder: '',
       creative: '',
       fighter: '',
+      data: '',
+      research: '',
       graduation: '',
     },
     builderAttempts: [],
     creativeAttempts: [],
     fighterAttempts: [],
+    dataAttempts: [],
+    researchAttempts: [],
     graduationAttempts: [],
     savedReplays: [],
     settings: {
@@ -36,12 +40,10 @@ export function getDefaultPlayerState(): PlayerState {
   };
 }
 
-export function loadPlayerState(): PlayerState {
+export function hydratePlayerState(raw: string | null): PlayerState {
   const fallback = getDefaultPlayerState();
-  if (typeof window === 'undefined') return fallback;
+  if (!raw) return fallback;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PlayerState>;
     return {
       ...fallback,
@@ -67,6 +69,12 @@ export function loadPlayerState(): PlayerState {
       fighterAttempts: Array.isArray(parsed.fighterAttempts)
         ? parsed.fighterAttempts
         : [],
+      dataAttempts: Array.isArray(parsed.dataAttempts)
+        ? parsed.dataAttempts
+        : [],
+      researchAttempts: Array.isArray(parsed.researchAttempts)
+        ? parsed.researchAttempts
+        : [],
       graduationAttempts: Array.isArray(parsed.graduationAttempts)
         ? parsed.graduationAttempts
         : [],
@@ -74,6 +82,15 @@ export function loadPlayerState(): PlayerState {
     };
   } catch {
     return fallback;
+  }
+}
+
+export function loadPlayerState(): PlayerState {
+  if (typeof window === 'undefined') return getDefaultPlayerState();
+  try {
+    return hydratePlayerState(window.localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return getDefaultPlayerState();
   }
 }
 

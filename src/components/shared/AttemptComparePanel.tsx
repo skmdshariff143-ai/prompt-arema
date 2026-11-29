@@ -5,6 +5,7 @@ export interface ComparableAttempt {
   id: string;
   attemptNumber: number;
   prompt: string;
+  promptNote?: string | null;
   modeLabel: string;
   understoodSummary: string;
   outcomeSummary: string;
@@ -20,6 +21,8 @@ interface AttemptComparePanelProps {
   onSelectLeft: (id: string) => void;
   onSelectRight: (id: string) => void;
   darkSurface?: boolean;
+  comparisonSummary?: string | null;
+  evidenceDetails?: React.ReactNode;
 }
 
 export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
@@ -29,6 +32,8 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
   onSelectLeft,
   onSelectRight,
   darkSurface = false,
+  comparisonSummary = null,
+  evidenceDetails = null,
 }) => {
   if (attempts.length < 2) {
     return (
@@ -63,13 +68,13 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
     : 'border-slate-200 bg-white text-slate-900';
   const muted = darkSurface ? 'text-slate-300' : 'text-slate-600';
   const selectClass = darkSurface
-    ? 'rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100'
-    : 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900';
+    ? 'max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100'
+    : 'max-w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900';
 
   return (
-    <section className={`rounded-xl border p-5 sm:p-6 ${surface}`}>
+    <section className={`min-w-0 rounded-xl border p-4 sm:p-6 ${surface}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-current/10 pb-4">
-        <div>
+        <div className="min-w-0">
           <h3 className="font-display text-base font-bold">
             Side-by-side comparison
           </h3>
@@ -113,7 +118,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
       </div>
 
       {/* Prompt Diff Block */}
-      <div className="mt-4">
+      <div className="mt-4 min-w-0">
         <p className="text-xs font-semibold">
           What changed in your prompt (Attempt #{left.attemptNumber} → Attempt #{right.attemptNumber})
         </p>
@@ -123,7 +128,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
           </p>
         ) : (
           <div
-            className={`mt-2 rounded-lg border p-3 text-xs leading-relaxed ${
+            className={`mt-2 flex flex-wrap items-baseline gap-x-1 gap-y-1 rounded-lg border p-3 text-xs leading-relaxed break-words ${
               darkSurface
                 ? 'border-slate-800 bg-slate-950/70'
                 : 'border-slate-200 bg-slate-50'
@@ -134,7 +139,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
                 return (
                   <span
                     key={i}
-                    className={`mr-1 line-through ${
+                    className={`break-words line-through ${
                       darkSurface
                         ? 'bg-rose-950/80 text-rose-300 px-1 rounded-xs'
                         : 'bg-rose-100 text-rose-900 px-1 rounded-xs'
@@ -148,7 +153,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
                 return (
                   <span
                     key={i}
-                    className={`mr-1 font-semibold ${
+                    className={`break-words font-semibold ${
                       darkSurface
                         ? 'bg-emerald-950/80 text-emerald-300 px-1 rounded-xs'
                         : 'bg-emerald-100 text-emerald-900 px-1 rounded-xs'
@@ -159,7 +164,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
                 );
               }
               return (
-                <span key={i} className="mr-1">
+                <span key={i} className="break-words">
                   {tok.text}
                 </span>
               );
@@ -167,12 +172,18 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
           </div>
         )}
 
-        <p className={`mt-2 text-xs font-medium ${muted}`}>
-          Observed effect:{' '}
-          {effectChanged
-            ? `Behavior changed — Attempt #${left.attemptNumber}: ${left.outcomeSummary} → Attempt #${right.attemptNumber}: ${right.outcomeSummary}`
-            : `No behavioral change observed between Attempt #${left.attemptNumber} and Attempt #${right.attemptNumber}.`}
+        <p className={`mt-2.5 text-xs font-medium leading-relaxed ${muted}`}>
+          <strong className={darkSurface ? 'text-slate-100' : 'text-slate-900'}>
+            Observed effect:
+          </strong>{' '}
+          {comparisonSummary
+            ? comparisonSummary
+            : effectChanged
+              ? `Behavior changed — Attempt #${left.attemptNumber}: ${left.outcomeSummary} → Attempt #${right.attemptNumber}: ${right.outcomeSummary}`
+              : `No behavioral change observed between Attempt #${left.attemptNumber} and Attempt #${right.attemptNumber}.`}
         </p>
+
+        {evidenceDetails && <div className="mt-3">{evidenceDetails}</div>}
       </div>
 
       {/* Side-by-side columns */}
@@ -180,13 +191,13 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
         {[left, right].map((item) => (
           <div
             key={item.id}
-            className={`rounded-lg border p-4 ${
+            className={`min-w-0 rounded-lg border p-4 ${
               darkSurface
                 ? 'border-slate-800 bg-slate-950/60'
                 : 'border-slate-200 bg-slate-50/70'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold">
                 Attempt #{item.attemptNumber} · {item.modeLabel}
               </span>
@@ -207,7 +218,24 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
 
             {item.visualPreview && <div className="mt-3">{item.visualPreview}</div>}
 
-            <div className="mt-3 space-y-2 text-xs">
+            <div className="mt-3 space-y-2.5 text-xs break-words">
+              <div>
+                <p className="font-semibold opacity-80">Original prompt</p>
+                <p
+                  className={`mt-0.5 rounded-md border px-2.5 py-2 leading-relaxed ${
+                    darkSurface
+                      ? 'border-slate-800 bg-slate-900 text-slate-200'
+                      : 'border-slate-200/80 bg-white text-slate-800'
+                  }`}
+                >
+                  “{item.prompt}”
+                </p>
+                {item.promptNote && (
+                  <p className={`mt-1 text-[11px] font-medium ${muted}`}>
+                    {item.promptNote}
+                  </p>
+                )}
+              </div>
               <div>
                 <p className="font-semibold opacity-80">What the AI understood</p>
                 <p className={`mt-0.5 leading-relaxed ${muted}`}>
@@ -215,7 +243,7 @@ export const AttemptComparePanel: React.FC<AttemptComparePanelProps> = ({
                 </p>
               </div>
               <div>
-                <p className="font-semibold opacity-80">Observed test result</p>
+                <p className="font-semibold opacity-80">Observed result</p>
                 <p className={`mt-0.5 leading-relaxed ${muted}`}>
                   {item.outcomeSummary}
                 </p>

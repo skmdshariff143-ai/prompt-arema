@@ -5,6 +5,17 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { z } from 'zod';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import {
+  getArena3dLeaderboard,
+  getOrCreateUser,
+  getProgressForUid,
+  getRecentSearchFactChecks,
+  recordArena3dScore,
+  saveProgressForUser,
+  saveSearchFactCheck,
+} from './src/db/repository.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -178,6 +189,110 @@ const workflowConfigSchema = z.object({
   assumptions: z.array(z.string().transform((s) => s.slice(0, 240))).transform((arr) => arr.slice(0, 8)).catch([]),
   specifiedByPlayer: z.array(z.string().transform((s) => s.slice(0, 240))).transform((arr) => arr.slice(0, 8)).catch([]),
 });
+
+const dataPlanChoiceSchema = z.object({
+  field: z.string().trim().min(1).transform((s) => s.slice(0, 48)).catch('Rule'),
+  choice: z.string().trim().min(1).transform((s) => s.slice(0, 160)).catch('Default setting'),
+  sourceDetail: z.string().trim().transform((s) => s.slice(0, 180)).optional(),
+  reason: z.string().trim().transform((s) => s.slice(0, 180)).optional(),
+});
+
+const dataPlanSchema = z.object({
+  metric: z
+    .enum([
+      'net_revenue',
+      'gross_revenue',
+      'units_sold',
+      'net_units',
+      'refund_amount',
+      'ambiguous',
+    ])
+    .catch('ambiguous'),
+  grouping: z.enum(['stall', 'item']).catch('stall'),
+  sortDirection: z.enum(['desc', 'asc']).catch('desc'),
+  evidenceMode: z
+    .enum(['winner_only', 'full_ranking', 'totals_and_ranking'])
+    .catch('totals_and_ranking'),
+  needsClarification: z.boolean().catch(false),
+  clarificationQuestion: z
+    .string()
+    .trim()
+    .transform((s) => (s ? s.slice(0, 260) : null))
+    .nullable()
+    .catch(null),
+  plainEnglishPlan: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => s.slice(0, 420))
+    .catch('Interpreted your analysis instructions into a structured plan.'),
+  fromPrompt: z
+    .array(dataPlanChoiceSchema)
+    .transform((arr) => arr.slice(0, 8))
+    .catch([]),
+  assumed: z
+    .array(dataPlanChoiceSchema)
+    .transform((arr) => arr.slice(0, 8))
+    .catch([]),
+});
+
+const researchPlanNoteSchema = z.object({
+  field: z.string().trim().min(1).transform((s) => s.slice(0, 48)).catch('Rule'),
+  choice: z.string().trim().min(1).transform((s) => s.slice(0, 180)).catch('Default setting'),
+  matchedPhrase: z
+    .string()
+    .trim()
+    .transform((s) => (s ? s.slice(0, 160) : undefined))
+    .nullish()
+    .transform((v) => v ?? undefined)
+    .catch(undefined),
+  reason: z
+    .string()
+    .trim()
+    .transform((s) => (s ? s.slice(0, 180) : undefined))
+    .nullish()
+    .transform((v) => v ?? undefined)
+    .catch(undefined),
+});
+
+const researchPlanSchema = z.object({
+  topicsRequested: z
+    .array(z.enum(['venue', 'date', 'start_time', 'arrival_time', 'certificates']))
+    .transform((arr) => Array.from(new Set(arr)).slice(0, 5))
+    .catch([]),
+  sourceScope: z
+    .enum(['all_available', 'only_original_d1', 'explicit_docs'])
+    .catch('all_available'),
+  allowedDocIds: z
+    .array(z.enum(['D1', 'D2', 'D3', 'D4']))
+    .transform((arr) => Array.from(new Set(arr)).slice(0, 4))
+    .catch(['D1', 'D2', 'D3', 'D4']),
+  preferUpdatedVenue: z.boolean().catch(true),
+  requestedQuotesInPrompt: z.boolean().catch(false),
+  requestedMissingCheckInPrompt: z.boolean().catch(false),
+  needsClarification: z.boolean().catch(false),
+  clarificationQuestion: z
+    .string()
+    .trim()
+    .transform((s) => (s ? s.slice(0, 260) : null))
+    .nullable()
+    .catch(null),
+  plainEnglishPlan: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => s.slice(0, 420))
+    .catch('Interpreted your research assistant prompt into a structured plan.'),
+  fromPrompt: z
+    .array(researchPlanNoteSchema)
+    .transform((arr) => arr.slice(0, 8))
+    .catch([]),
+  appSupplied: z
+    .array(researchPlanNoteSchema)
+    .transform((arr) => arr.slice(0, 8))
+    .catch([]),
+});
+
 
 const reviewBodySchema = z.object({
   prompt: z.string().trim().min(1).max(2000),
@@ -704,6 +819,551 @@ app.post('/api/graduation/generate', async (req: Request, res: Response) => {
   } catch (err) {
     const mapped = mapGeminiError(err);
     res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+  }
+});
+
+// World 4: Data Detective — interpret player prompt into validated DataAnalysisPlan
+// Note: Gemini ONLY produces the analysis plan; ordinary application code calculates all totals & winners.
+app.post('/api/data/generate', async (req: Request, res: Response) => {
+  const parsedBody = promptBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({
+      code: 'BAD_REQUEST',
+      error: parsedBody.error.issues[0]?.message ?? 'Invalid prompt input.',
+    });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      code: 'NO_KEY',
+      error:
+        'Live Gemini API key is not configured. Your prompt is preserved—use Demo Mode to run the Data Detective analysis right away.',
+    });
+    return;
+  }
+
+  const model = resolveTextModel(parsedBody.data.model);
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: `Player prompt for the Tech Fest stall sales analyst:\n"""\n${parsedBody.data.prompt}\n"""`,
+      config: {
+        systemInstruction:
+          'You translate a student prompt into a validated JSON DataAnalysisPlan for a college tech-fest stall sales table with columns: Stall, Item, Units sold, Unit price (in rupees), Units refunded. ' +
+          'CRITICAL RULES: ' +
+          '1. NEVER calculate totals, invent numbers, or declare a winning stall. Application code executes the calculation from your plan. ' +
+          '2. Faithfully map what the student actually asked—even if it differs from net revenue: ' +
+          '   - Asking for most units / highest units sold / total items sold -> metric="units_sold", needsClarification=false. ' +
+          '   - Asking for gross revenue / revenue before refunds / sales ignoring refunds -> metric="gross_revenue", needsClarification=false. ' +
+          '   - Asking for net revenue / revenue after full refunds / money kept after returns / subtracting or deducting refunds -> metric="net_revenue", needsClarification=false. ' +
+          '   - Asking for net units kept after refunds -> metric="net_units", needsClarification=false. ' +
+          '   - Asking for total refund value or money lost to refunds -> metric="refund_amount", needsClarification=false. ' +
+          '   - Vague or underspecified questions like "Which stall did best?", "Who won?", or unqualified "Which stall earned the most?" without saying whether to deduct refunds -> metric="ambiguous", needsClarification=true, and provide a concise plain-English clarificationQuestion asking whether to measure net revenue after refunds, gross revenue before refunds, or total units sold. ' +
+          '3. grouping="stall" unless the prompt explicitly asks for per-item / individual item breakdown ("item"). ' +
+          '4. sortDirection="asc" if asking for lowest/least/ascending, otherwise "desc". ' +
+          '5. evidenceMode="totals_and_ranking" if totals/numbers/breakdown are requested, "full_ranking" if ranking/all stalls requested, or "winner_only" if only the winner is requested. ' +
+          '6. Honestly separate choices stated in the prompt into "fromPrompt" (with field, choice, sourceDetail) and defaulted choices into "assumed" (with field, choice, reason). Never claim an omitted choice came from the prompt.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            metric: {
+              type: Type.STRING,
+              enum: [
+                'net_revenue',
+                'gross_revenue',
+                'units_sold',
+                'net_units',
+                'refund_amount',
+                'ambiguous',
+              ],
+            },
+            grouping: { type: Type.STRING, enum: ['stall', 'item'] },
+            sortDirection: { type: Type.STRING, enum: ['desc', 'asc'] },
+            evidenceMode: {
+              type: Type.STRING,
+              enum: ['winner_only', 'full_ranking', 'totals_and_ranking'],
+            },
+            needsClarification: { type: Type.BOOLEAN },
+            clarificationQuestion: { type: Type.STRING, nullable: true },
+            plainEnglishPlan: { type: Type.STRING },
+            fromPrompt: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  field: { type: Type.STRING },
+                  choice: { type: Type.STRING },
+                  sourceDetail: { type: Type.STRING },
+                },
+                required: ['field', 'choice'],
+              },
+            },
+            assumed: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  field: { type: Type.STRING },
+                  choice: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+                required: ['field', 'choice'],
+              },
+            },
+          },
+          required: [
+            'metric',
+            'grouping',
+            'sortDirection',
+            'evidenceMode',
+            'needsClarification',
+            'plainEnglishPlan',
+            'fromPrompt',
+            'assumed',
+          ],
+        },
+      },
+    });
+
+    const jsonText = (response.text ?? '{}').trim();
+    const parsed = dataPlanSchema.parse(JSON.parse(jsonText));
+    const needsClarification = parsed.metric === 'ambiguous' || parsed.needsClarification;
+    const plan = {
+      ...parsed,
+      metric: needsClarification ? ('ambiguous' as const) : parsed.metric,
+      needsClarification,
+      clarificationQuestion: needsClarification
+        ? parsed.clarificationQuestion ??
+          'Please clarify which metric to measure: net revenue after refunds, gross revenue before refunds, or total units sold.'
+        : null,
+      explicitUiOverride: null,
+    };
+
+    res.json({ mode: 'live-ai', modelUsed: model, plan });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+  }
+});
+
+// World 5: Research Desk — interpret player prompt into validated ResearchPlan
+// Note: Gemini ONLY interprets the prompt into a plan; deterministic code selects facts & validates verbatim citations.
+app.post('/api/research/generate', async (req: Request, res: Response) => {
+  const parsedBody = promptBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({
+      code: 'BAD_REQUEST',
+      error: parsedBody.error.issues[0]?.message ?? 'Invalid prompt input.',
+    });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      code: 'NO_KEY',
+      error:
+        'Live Gemini API key is not configured. Your prompt is preserved—use Demo Mode to run Research Desk right away.',
+    });
+    return;
+  }
+
+  const model = resolveTextModel(parsedBody.data.model);
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: `Player prompt for the Tech Fest robotics workshop research assistant:\n"""\n${parsedBody.data.prompt}\n"""`,
+      config: {
+        systemInstruction:
+          'You translate a student prompt into a validated JSON ResearchPlan for a college tech-fest robotics workshop announcement based on dated source documents (D1 Original event notice, D2 Organizer venue update, D3 Registration FAQ, and later D4 Organizer follow-up). ' +
+          'CRITICAL RULES: ' +
+          '1. NEVER write the announcement, invent facts, or quote documents yourself. Application code verifies every fact and exact citation deterministically from your plan. ' +
+          '2. Map ONLY the topics the student actually asked for into topicsRequested (from: "venue", "date", "start_time", "arrival_time", "certificates"). ' +
+          '   - Keep "start_time" and "arrival_time" strictly separate. Asking "when it starts" or "date and start time" maps to ["date", "start_time"] (NOT arrival_time unless they asked when to arrive). ' +
+          '   - Asking about certificates maps to "certificates". ' +
+          '3. Faithfully honor source restrictions: ' +
+          '   - If the prompt says "using only the original notice" / "only D1" / "D1 only", set sourceScope="only_original_d1", allowedDocIds=["D1"], preferUpdatedVenue=false. ' +
+          '   - If the prompt restricts to specific other docs with "only", set sourceScope="explicit_docs" and list only those doc IDs in allowedDocIds. ' +
+          '   - Otherwise set sourceScope="all_available", allowedDocIds=["D1","D2","D3","D4"], preferUpdatedVenue=true. ' +
+          '4. HONEST CITATION CREDIT: Set requestedQuotesInPrompt=true ONLY if the student explicitly asked for quotes, citations, exact passages, or supporting evidence in their prompt. If they did NOT ask for quotes/citations, set requestedQuotesInPrompt=false and list citations in appSupplied instead of fromPrompt. ' +
+          '5. Set requestedMissingCheckInPrompt=true ONLY if the prompt asks to check whether documents confirm something, flag missing/unknown details, or avoid guessing. ' +
+          '6. If the prompt is too vague to identify any topic (topicsRequested is empty), set needsClarification=true and provide a brief clarificationQuestion. ' +
+          '7. Clearly separate typed instructions in fromPrompt vs app defaults in appSupplied.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            topicsRequested: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.STRING,
+                enum: ['venue', 'date', 'start_time', 'arrival_time', 'certificates'],
+              },
+            },
+            sourceScope: {
+              type: Type.STRING,
+              enum: ['all_available', 'only_original_d1', 'explicit_docs'],
+            },
+            allowedDocIds: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING, enum: ['D1', 'D2', 'D3', 'D4'] },
+            },
+            preferUpdatedVenue: { type: Type.BOOLEAN },
+            requestedQuotesInPrompt: { type: Type.BOOLEAN },
+            requestedMissingCheckInPrompt: { type: Type.BOOLEAN },
+            needsClarification: { type: Type.BOOLEAN },
+            clarificationQuestion: { type: Type.STRING, nullable: true },
+            plainEnglishPlan: { type: Type.STRING },
+            fromPrompt: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  field: { type: Type.STRING },
+                  choice: { type: Type.STRING },
+                  matchedPhrase: { type: Type.STRING },
+                },
+                required: ['field', 'choice'],
+              },
+            },
+            appSupplied: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  field: { type: Type.STRING },
+                  choice: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+                required: ['field', 'choice'],
+              },
+            },
+          },
+          required: [
+            'topicsRequested',
+            'sourceScope',
+            'allowedDocIds',
+            'preferUpdatedVenue',
+            'requestedQuotesInPrompt',
+            'requestedMissingCheckInPrompt',
+            'needsClarification',
+            'plainEnglishPlan',
+            'fromPrompt',
+            'appSupplied',
+          ],
+        },
+      },
+    });
+
+    const jsonText = (response.text ?? '{}').trim();
+    const parsed = researchPlanSchema.parse(JSON.parse(jsonText));
+
+    // Enforce deterministic invariants on sourceScope and allowedDocIds
+    const normalizedAllowedDocs: Array<'D1' | 'D2' | 'D3' | 'D4'> =
+      parsed.sourceScope === 'only_original_d1'
+        ? ['D1']
+        : parsed.sourceScope === 'all_available'
+          ? ['D1', 'D2', 'D3', 'D4']
+          : parsed.allowedDocIds.length > 0
+            ? parsed.allowedDocIds
+            : ['D1', 'D2', 'D3', 'D4'];
+
+    const normalizedPreferUpdated =
+      parsed.sourceScope === 'only_original_d1'
+        ? false
+        : parsed.sourceScope === 'explicit_docs'
+          ? normalizedAllowedDocs.includes('D2') && parsed.preferUpdatedVenue
+          : parsed.preferUpdatedVenue;
+
+    const needsClarification = parsed.needsClarification || parsed.topicsRequested.length === 0;
+
+    const plan = {
+      ...parsed,
+      allowedDocIds: normalizedAllowedDocs,
+      preferUpdatedVenue: normalizedPreferUpdated,
+      needsClarification,
+      clarificationQuestion: needsClarification
+        ? parsed.clarificationQuestion ??
+          'Please clarify which details to include in the student announcement (venue, date, start time, arrival guidance, or certificate policy).'
+        : null,
+      explicitUiOverride: null,
+    };
+
+    res.json({ mode: 'live-ai', modelUsed: model, plan });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+  }
+});
+
+// ---------------- GOOGLE SEARCH GROUNDING (WORLD 5 WEB VERIFY) ----------------
+
+const webVerifyBodySchema = z.object({
+  query: z.string().trim().min(3, 'Enter a question to verify on the web.').max(400, 'Query is too long.'),
+});
+
+app.post('/api/research/web-verify', async (req: Request, res: Response) => {
+  const parsedBody = webVerifyBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({
+      code: 'BAD_REQUEST',
+      error: parsedBody.error.issues[0]?.message ?? 'Invalid search query.',
+    });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      code: 'NO_KEY',
+      error: 'Live Google Search grounding requires a configured Gemini API key.',
+    });
+    return;
+  }
+
+  const query = parsedBody.data.query;
+  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+
+  let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+  let modelUsed: string = candidateModels[0];
+  let mode: 'live-search' | 'model-knowledge' = 'live-search';
+  let notice: string | null = null;
+  let lastErr: unknown = null;
+
+  for (const candidate of candidateModels) {
+    try {
+      response = await ai.models.generateContent({
+        model: candidate,
+        contents: `Answer and fact-check the following question using live Google Search results. Be concise (3 to 5 crisp sentences), note dates or uncertainty where relevant, and never invent citations:\n\n${query}`,
+        config: {
+          systemInstruction:
+            'You are a careful research verifier for students. Ground every factual claim in the retrieved Google Search results, keep answers clear and verifiable, and explicitly flag if live sources disagree or leave details unconfirmed.',
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      modelUsed = candidate;
+      mode = 'live-search';
+      break;
+    } catch (err) {
+      lastErr = err;
+      const mapped = mapGeminiError(err);
+      if (mapped.code !== 'QUOTA' && mapped.code !== 'NOT_FOUND') {
+        break;
+      }
+    }
+  }
+
+  // Honest fallback when live Google Search Grounding hits free-tier quota
+  if (!response) {
+    const mapped = mapGeminiError(lastErr);
+    if (mapped.code === 'QUOTA' || mapped.code === 'FORBIDDEN' || mapped.code === 'NOT_FOUND') {
+      try {
+        response = await ai.models.generateContent({
+          model: 'gemini-3.1-flash-lite',
+          contents: `Answer this question concisely in 3 to 4 factual sentences. If the answer depends on very recent events you cannot verify without live web search, explicitly say so and never invent URLs or citations:\n\n${query}`,
+          config: {
+            systemInstruction:
+              'You are a careful research verifier for students. State well-established facts clearly, flag any time-sensitive uncertainty honestly, and never fabricate web URLs.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+        modelUsed = 'gemini-3.1-flash-lite';
+        mode = 'model-knowledge';
+        notice =
+          'Live Google Search grounding reached the free-tier quota on this API key, so this reply uses Gemini model knowledge without live web citations.';
+      } catch (fallbackErr) {
+        const fbMapped = mapGeminiError(fallbackErr);
+        res.status(fbMapped.status).json({ code: fbMapped.code, error: fbMapped.message });
+        return;
+      }
+    } else {
+      res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+      return;
+    }
+  }
+
+  try {
+    const answer = (response.text ?? '').trim();
+    const metadata = response.candidates?.[0]?.groundingMetadata;
+    const rawChunks = mode === 'live-search' ? (metadata?.groundingChunks ?? []) : [];
+    const seenUris = new Set<string>();
+    const sources: Array<{ title: string; uri: string }> = [];
+
+    for (const chunk of rawChunks) {
+      const uri = chunk?.web?.uri?.trim();
+      if (!uri || seenUris.has(uri)) continue;
+      if (!/^https?:\/\//i.test(uri)) continue;
+      seenUris.add(uri);
+      sources.push({
+        title: (chunk.web?.title?.trim() || new URL(uri).hostname).slice(0, 140),
+        uri,
+      });
+    }
+
+    const searchQueries =
+      mode === 'live-search' && Array.isArray(metadata?.webSearchQueries)
+        ? metadata.webSearchQueries
+            .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+            .slice(0, 6)
+        : [];
+
+    // Optional: if signed in, persist verified check to Cloud SQL (non-blocking)
+    let savedToAccount = false;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.slice(7);
+        const decoded = await adminAuth.verifyIdToken(token);
+        const user = await getOrCreateUser(
+          decoded.uid,
+          decoded.email || `${decoded.uid}@user.local`,
+          decoded.name || undefined
+        );
+        await saveSearchFactCheck(user.id, query, answer, JSON.stringify(sources));
+        savedToAccount = true;
+      } catch (saveErr) {
+        console.warn('Optional web-verify Cloud SQL save skipped:', saveErr);
+      }
+    }
+
+    res.json({
+      mode,
+      modelUsed,
+      query,
+      answer: answer || 'No answer text was returned for this query.',
+      sources,
+      searchQueries,
+      notice,
+      savedToAccount,
+    });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+  }
+});
+
+// ---------------- CLOUD SQL PERSISTENCE ROUTES (AUTH-PROTECTED) ----------------
+
+const cloudProgressPutSchema = z.object({
+  stateJson: z.string().min(2).max(250_000),
+  completedCount: z.coerce.number().int().min(0).max(50),
+});
+
+const arena3dScorePostSchema = z.object({
+  score: z.coerce.number().int().min(0).max(1_000_000),
+  waveReached: z.coerce.number().int().min(1).max(99),
+  crystalHpPct: z.coerce.number().int().min(0).max(100),
+  playerName: z.string().trim().min(1).max(60).optional(),
+});
+
+app.get('/api/cloud/progress', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = req.user!.uid;
+    await getOrCreateUser(uid, req.user!.email || `${uid}@user.local`, req.user!.name);
+    const progress = await getProgressForUid(uid);
+    res.json({ progress });
+  } catch {
+    res.status(500).json({ error: 'Could not load saved progress right now.' });
+  }
+});
+
+app.put('/api/cloud/progress', requireAuth, async (req: AuthRequest, res: Response) => {
+  const parsed = cloudProgressPutSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid progress payload.' });
+    return;
+  }
+
+  try {
+    const uid = req.user!.uid;
+    const user = await getOrCreateUser(
+      uid,
+      req.user!.email || `${uid}@user.local`,
+      req.user!.name
+    );
+    const saved = await saveProgressForUser(
+      user.id,
+      parsed.data.stateJson,
+      parsed.data.completedCount
+    );
+    res.json({ updatedAt: saved.updatedAt, completedCount: saved.completedCount });
+  } catch {
+    res.status(500).json({ error: 'Could not save progress right now.' });
+  }
+});
+
+app.get('/api/cloud/arena3d/leaderboard', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = req.user!.uid;
+    await getOrCreateUser(uid, req.user!.email || `${uid}@user.local`, req.user!.name);
+    const data = await getArena3dLeaderboard(uid);
+    res.json(data);
+  } catch {
+    res.status(500).json({ error: 'Could not load leaderboard right now.' });
+  }
+});
+
+app.post('/api/cloud/arena3d/scores', requireAuth, async (req: AuthRequest, res: Response) => {
+  const parsed = arena3dScorePostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid score submission.' });
+    return;
+  }
+
+  try {
+    const uid = req.user!.uid;
+    const user = await getOrCreateUser(
+      uid,
+      req.user!.email || `${uid}@user.local`,
+      parsed.data.playerName || req.user!.name
+    );
+    const saved = await recordArena3dScore(
+      user.id,
+      parsed.data.playerName || user.displayName,
+      parsed.data.score,
+      parsed.data.waveReached,
+      parsed.data.crystalHpPct
+    );
+    const leaderboard = await getArena3dLeaderboard(uid);
+    res.status(201).json({ saved, ...leaderboard });
+  } catch {
+    res.status(500).json({ error: 'Could not record score right now.' });
+  }
+});
+
+app.get('/api/cloud/search-checks', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = req.user!.uid;
+    await getOrCreateUser(uid, req.user!.email || `${uid}@user.local`, req.user!.name);
+    const rows = await getRecentSearchFactChecks(uid);
+    const history = rows.map((row) => {
+      let sources: Array<{ title: string; uri: string }> = [];
+      try {
+        const parsed = JSON.parse(row.sourcesJson);
+        if (Array.isArray(parsed)) {
+          sources = parsed;
+        }
+      } catch {
+        sources = [];
+      }
+      return {
+        id: row.id,
+        query: row.query,
+        answerSummary: row.answerSummary,
+        sources,
+        createdAt: row.createdAt,
+      };
+    });
+    res.json({ history });
+  } catch {
+    res.status(500).json({ error: 'Could not load saved web verifications right now.' });
   }
 });
 

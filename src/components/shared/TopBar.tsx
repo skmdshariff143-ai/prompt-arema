@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { SlidersHorizontal, X, Menu } from 'lucide-react';
+import { LogIn, LogOut, Menu, SlidersHorizontal, X } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { AppSettings, ServerConfigResponse, WorldId } from '../../types/game';
 
-export type ActiveView = 'home' | WorldId | 'skills';
+export type ActiveView = 'home' | WorldId | 'arena3d' | 'skills';
 
 interface TopBarProps {
   activeView: ActiveView;
@@ -26,12 +27,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
 
   const navItems: Array<{ id: ActiveView; label: string }> = [
     { id: 'home', label: 'Missions' },
     { id: 'builder', label: 'Builder Lab' },
     { id: 'creative', label: 'Creative Studio' },
     { id: 'fighter', label: 'Fighter Arena' },
+    { id: 'data', label: 'Data Detective' },
+    { id: 'research', label: 'Research Desk' },
+    { id: 'arena3d', label: '3D Bastion' },
     { id: 'skills', label: 'Skills' },
   ];
 
@@ -68,7 +73,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           {/* Zone 2: Concise single-line navigation links */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-7 text-sm"
+            className="hidden md:flex items-center gap-3 lg:gap-5 text-xs lg:text-sm"
           >
             {navItems.map((item) => (
               <button
@@ -82,8 +87,41 @@ export const TopBar: React.FC<TopBarProps> = ({
             ))}
           </nav>
 
-          {/* Zone 3: Single primary utility action (+ mobile menu trigger on small screens) */}
+          {/* Zone 3: Account Sign-In + Preferences (+ mobile menu trigger on small screens) */}
           <div className="flex items-center gap-2 shrink-0">
+            {!authLoading &&
+              (user ? (
+                <button
+                  type="button"
+                  onClick={() => signOut().catch(() => {})}
+                  title={`Signed in as ${user.displayName || user.email || 'Player'} — click to sign out`}
+                  className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    darkSurface
+                      ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="max-w-[110px] truncate">
+                    {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Account'}
+                  </span>
+                  <LogOut className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => signInWithGoogle().catch(() => {})}
+                  data-testid="topbar-signin-btn"
+                  className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    darkSurface
+                      ? 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800'
+                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign in</span>
+                </button>
+              ))}
+
             <button
               type="button"
               onClick={() => setPrefsOpen(true)}

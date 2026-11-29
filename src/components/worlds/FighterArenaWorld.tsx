@@ -661,23 +661,33 @@ export const FighterArenaWorld: React.FC<FighterArenaWorldProps> = ({
                   )}
                 </div>
 
-                {((rightTab === 'compare' && mobileStep !== 'test') || mobileStep === 'compare') && (
-                  <div className={mobileStep === 'compare' ? 'block' : 'hidden lg:block'}>
-                    <AttemptComparePanel
-                      attempts={comparableAttempts}
-                      leftId={compareLeftId}
-                      rightId={compareRightId}
-                      onSelectLeft={setCompareLeftId}
-                      onSelectRight={setCompareRightId}
-                      darkSurface
-                    />
-                  </div>
-                )}
+                <div
+                  className={
+                    mobileStep === 'compare'
+                      ? rightTab === 'compare'
+                        ? 'block'
+                        : 'block lg:hidden'
+                      : rightTab === 'compare'
+                        ? 'hidden lg:block'
+                        : 'hidden'
+                  }
+                >
+                  <AttemptComparePanel
+                    attempts={comparableAttempts}
+                    leftId={compareLeftId}
+                    rightId={compareRightId}
+                    onSelectLeft={setCompareLeftId}
+                    onSelectRight={setCompareRightId}
+                    darkSurface
+                  />
+                </div>
 
                 <div
                   className={
                     mobileStep === 'test'
-                      ? 'block space-y-5'
+                      ? rightTab === 'arena'
+                        ? 'block space-y-5'
+                        : 'block lg:hidden space-y-5'
                       : rightTab === 'arena'
                         ? 'hidden lg:block space-y-5'
                         : 'hidden'

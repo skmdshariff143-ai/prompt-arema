@@ -225,8 +225,97 @@ export const MISSIONS: MissionDefinition[] = [
     ],
   },
   {
-    id: 'graduation',
+    id: 'data',
     order: 4,
+    worldName: 'World 4 · Data Detective',
+    title: 'Which stall earned the most?',
+    skillTaught: 'Defining exact metrics, resolving ambiguity, and checking methods on changed data',
+    imageUrl: '/src/assets/images/world_data_detective_1795916750091.jpg',
+    imageAlt: 'Sunlit festival ledger desk with stall tally cards, rupee coins, and a brass magnifying lens',
+    brief:
+      'The college tech-fest organizer wants to know which stall earned the most net revenue after full refunds. Write instructions for an AI analyst to examine the stall sales table. The app executes the exact analysis your prompt requests—even if it answers a different question than the organizer asked.',
+    limits: [
+      'Prices are in ₹ (rupees). Units sold include units that were later refunded, and each refunded unit gets a full refund.',
+      'Totals and rankings are calculated deterministically by application code from the table—never invented by the AI.',
+    ],
+    successCriteria: [
+      'Defines net revenue after full refunds: (units sold − units refunded) × unit price',
+      'Sums both items sold by the same stall (Robotics Sensor kit + Robot badge)',
+      'Ranks stalls highest first and shows Robotics at #1 (₹10,000)',
+      'Passes the "Check my method" round when Gaming refunds drop from 20 to 5',
+    ],
+    allowedActions: [
+      'Specify exact metric (net revenue after refunds, gross revenue before refunds, or units sold)',
+      'Specify grouping (summed by stall vs per individual item)',
+      'Specify sort direction (highest first vs lowest first) and requested evidence (totals & full ranking)',
+      'Compare two attempts side by side and test your saved method on updated refund numbers',
+    ],
+    starterLabel: 'Load starter draft (counts units instead of net revenue)',
+    starterPrompt: 'Which stall sold the most units?',
+    hints: {
+      observation:
+        'Look at the interpreted metric and the dataset: Food sold the most units (100), Gaming had the highest gross revenue before refunds (₹12,000), and Robotics has two rows (Sensor kit + Robot badge).',
+      guidingQuestion:
+        'How should the analyst account for refunded units and combine multiple items belonging to the same stall?',
+      sampleInstruction:
+        'Calculate net revenue after full refunds for each stall by subtracting units refunded from units sold and multiplying by unit price. Sum all items for each stall, rank them highest first, and show the totals.',
+    },
+    demoSupportedInstructions: [
+      'Units sold: "Which stall sold the most units?" → Food (100 units)',
+      'Gross revenue: "Which stall had the highest gross revenue before refunds?" → Gaming (₹12,000)',
+      'Net revenue: "Calculate revenue after full refunds for each stall. Rank them highest first and show the totals." or "money kept after returns" → Robotics (₹10,000)',
+      'Ambiguous prompt: "Which stall did best?" → asks you to clarify what "best" means',
+      'Grouping & sort: "by stall" vs "by item", "highest first" vs "lowest first"',
+    ],
+  },
+  {
+    id: 'research',
+    order: 5,
+    worldName: 'World 5 · Research Desk',
+    title: 'The venue changed. What should students know?',
+    skillTaught: 'Selecting authoritative sources, verifying exact citations, and flagging missing evidence',
+    imageUrl: '/src/assets/images/world_research_desk_1795918341474.jpg',
+    imageAlt: 'Sunlit editorial research desk with dated campus notices, highlighted quote cards, and a brass magnifying lens',
+    brief:
+      'A college tech-fest organizer needs a short, verifiable student announcement for the robotics workshop. Students want to know where the workshop will take place, when it starts, and whether they will receive a participation certificate. Read the three dated source documents below and write a prompt for the AI research assistant.',
+    limits: [
+      'Start time (10:00 AM) and recommended arrival time (15 minutes early) are separate facts.',
+      'Missing certificate evidence means the policy is unknown — never claim certificates will not be issued.',
+      'Every displayed citation is checked verbatim against the cited document and verified for topic relevance.',
+    ],
+    successCriteria: [
+      'Uses the organizer’s 8 August update (D2) for the current venue: Innovation Lab B',
+      'Reports the unchanged date (12 August) and start time (10:00 AM) from D1/D2 without confusing arrival time',
+      'Honestly flags that the supplied documents (D1–D3) do not confirm whether certificates will be issued',
+      'Verifies exact quotes in the source documents and tests the prompt when new evidence (D4) arrives',
+    ],
+    allowedActions: [
+      'Ask about one detail or several (venue, date, start time, arrival guidance, certificates)',
+      'Restrict the answer to specific documents (e.g., original notice D1 only) or prioritize the organizer’s update (D2)',
+      'Explicitly request supporting verbatim quotes and ask the assistant to flag missing information',
+      'Click any citation to inspect the highlighted source passage and rerun your saved prompt on new evidence (D4)',
+    ],
+    starterLabel: 'Load starter draft (checks original notice only)',
+    starterPrompt: 'Using only the original notice, where is the workshop?',
+    hints: {
+      observation:
+        'D1 (3 August) lists Seminar Hall A, D2 (8 August) moves the venue to Innovation Lab B while keeping the date and start time unchanged, and D3 (9 August) is only an arrival & registration FAQ — none of D1–D3 mentions certificates.',
+      guidingQuestion:
+        'Which source gives the current venue, which details remain unchanged from D1, and what should the assistant say about participation certificates when no document mentions them?',
+      sampleInstruction:
+        'Use the organizer’s update for the current venue. Give the date and start time, quote the evidence for each, and say whether the documents confirm certificates.',
+    },
+    demoSupportedInstructions: [
+      'Restrict to original notice: "Using only the original notice, where is the workshop?" → Seminar Hall A (D1 only)',
+      'Use updated venue & full brief: "Use the organizer’s update for the current venue. Give the date and start time, quote the evidence for each, and say whether the documents confirm certificates."',
+      'Arrival guidance (separate from start time): mention "arrival time" or "when should students arrive"',
+      'Supporting quotes credit: explicitly ask to "quote the evidence", "include citations", or "cite sources"',
+      'Missing info check: ask "whether the documents confirm certificates" or "flag missing information"',
+    ],
+  },
+  {
+    id: 'graduation',
+    order: 6,
     worldName: 'Graduation Challenge',
     title: 'One registration, one confirmation',
     skillTaught: 'Transferring duplicate-handling rules from apps to workflow automation',
