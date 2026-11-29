@@ -1,0 +1,6 @@
+{
+  "name": "Prompt Arena",
+  "description": "An interactive educational game where students learn to write, test, and refine AI prompts across app building, poster design, strategy arenas, and workflow automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
